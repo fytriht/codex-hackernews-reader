@@ -11,8 +11,8 @@ import { isDate } from './dates.mjs';
 import { fetchArchive, loadIssue } from './hn.mjs';
 import { ReaderStore, defaultPrompt } from './store.mjs';
 
-const version = '0.2.6';
-const ui = 'ui://hn-reader/v2.6.html';
+const version = '0.2.7';
+const ui = 'ui://hn-reader/v2.7.html';
 const mimeType = 'text/html;profile=mcp-app';
 const icon = readFileSync(join(__dirname, '../assets/hn.svg')).toString('base64');
 const server = new McpServer({
@@ -59,8 +59,9 @@ async function readReader(uri) {
   return { contents: [{ uri: uri.href, mimeType, text: await readFile(join(__dirname, 'reader.html'), 'utf8') }] };
 }
 server.registerResource('hn-reader', ui, { mimeType }, readReader);
-// Existing chat cards may still request the previous resource URI.
+// Existing chat cards may still request earlier resource URIs.
 server.registerResource('hn-reader-v2.5', 'ui://hn-reader/v2.5.html', { mimeType }, readReader);
+server.registerResource('hn-reader-v2.6', 'ui://hn-reader/v2.6.html', { mimeType }, readReader);
 
 server.registerTool('open_hn_reader', {
   title: 'Hacker News Reader',

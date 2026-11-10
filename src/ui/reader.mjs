@@ -3,7 +3,7 @@ import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { displayDate, displayRange, moveDate, recentDates, utcDate } from '../dates.mjs';
 
-const app = new App({ name: 'Hacker News Reader', version: '0.2.6' });
+const app = new App({ name: 'Hacker News Reader', version: '0.2.7' });
 const el = (id) => document.getElementById(id);
 const listPane = el('issue-pane');
 const detail = el('detail');
@@ -174,7 +174,7 @@ function renderIssueBody(body, issue, error, fallback) {
 
 function addArchiveEdition(date) {
   const section = node('section', 'edition');
-  const heading = node('h3', '');
+  const heading = node('h2', 'edition-heading');
   const toggle = node('button', 'edition-toggle');
   const label = node('span', 'edition-label');
   const status = node('span', 'edition-status');
