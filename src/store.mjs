@@ -3,8 +3,13 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-export const defaultPrompt = '请阅读 {帖子链接} 和 {评论链接}，用简体中文总结原文与 HN 讨论。区分原文结论和评论者观点，附上关键来源链接，并说明哪些来源无法读取。';
-export const promptVariables = ['{帖子链接}', '{评论链接}'];
+export const defaultPrompt = '请阅读 {article_url} 和 {discussion_url}，用简体中文总结原文与 HN 讨论。区分原文结论和评论者观点，附上关键来源链接，并说明哪些来源无法读取。';
+const previousDefaults = new Set([
+  'Read {article_url} and {discussion_url}. Summarize the article and the HN discussion in Simplified Chinese. Distinguish the article’s conclusions from commenters’ opinions, link to key sources, and note which sources you could not read.',
+  '请阅读 {帖子链接} 和 {评论链接}，用简体中文总结原文与 HN 讨论。区分原文结论和评论者观点，附上关键来源链接，并说明哪些来源无法读取。',
+]);
+const articleTokens = ['{article_url}', '{帖子链接}'];
+const discussionTokens = ['{discussion_url}', '{评论链接}'];
 
 const leaseMs = 30_000;
 
@@ -58,18 +63,25 @@ export class ReaderStore {
 
   story(id) {
     const row = this.db.prepare('SELECT * FROM stories WHERE id = ?').get(id);
-    if (!row) throw new Error('该帖子已不在当前列表，请刷新榜单。');
+    if (!row) throw new Error('This story is no longer in the list. Refresh the issue.');
     return row;
   }
 
+  setRead(id, read) {
+    const result = this.db.prepare('UPDATE stories SET read_at = ? WHERE id = ?').run(read ? Date.now() : null, id);
+    if (!result.changes) throw new Error('This story is no longer in the list. Refresh the issue.');
+    return { read };
+  }
+
   prompt() {
-    return this.db.prepare("SELECT value FROM settings WHERE key = 'summary_prompt'").get()?.value ?? defaultPrompt;
+    const saved = this.db.prepare("SELECT value FROM settings WHERE key = 'summary_prompt'").get()?.value;
+    return !saved || previousDefaults.has(saved) ? defaultPrompt : saved;
   }
 
   savePrompt(value) {
     const prompt = value ?? defaultPrompt;
-    if (!promptVariables.every((variable) => prompt.includes(variable))) {
-      throw new Error('请保留 {帖子链接} 和 {评论链接} 两个变量。');
+    if (!articleTokens.some((token) => prompt.includes(token)) || !discussionTokens.some((token) => prompt.includes(token))) {
+      throw new Error('Include both {article_url} and {discussion_url}.');
     }
     this.db.prepare("INSERT INTO settings VALUES ('summary_prompt', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(prompt);
     return prompt;
@@ -94,8 +106,8 @@ export class ReaderStore {
       const story = this.story(id);
       this.db.prepare('UPDATE stories SET read_at = COALESCE(read_at, ?) WHERE id = ?').run(Date.now(), id);
       if (this.latestRun(id)) return null;
-      const prompt = this.prompt().replace(/\{帖子链接\}|\{评论链接\}/g, (variable) => (
-        variable === promptVariables[0] ? story.url : story.discussion_url
+      const prompt = this.prompt().replace(/\{(?:article_url|discussion_url|帖子链接|评论链接)\}/g, (variable) => (
+        articleTokens.includes(variable) ? story.url : story.discussion_url
       ));
       return this.insertRun(id, 'summary', prompt, owner);
     });
@@ -107,7 +119,7 @@ export class ReaderStore {
       if (previous?.story_id === id) return null;
       const story = this.story(id);
       if (story.thread_error) throw new Error(story.thread_error);
-      if (this.latestRun(id)?.status !== 'completed') throw new Error('请先完成当前回复。');
+      if (this.latestRun(id)?.status !== 'completed') throw new Error('Wait for the current response to finish.');
       return this.insertRun(id, 'followup', prompt, owner, requestId);
     });
   }
@@ -117,7 +129,7 @@ export class ReaderStore {
       if (this.db.prepare('SELECT id FROM runs WHERE id = ? AND story_id = ?').get(requestId, id)) return null;
       const failed = this.latestRun(id);
       if (failed?.id !== failedId || !['failed', 'interrupted'].includes(failed.status)) {
-        throw new Error('该回复的状态已更新，请重新查看。');
+        throw new Error('This response has changed. Reload the session.');
       }
       return this.insertRun(id, failed.kind, failed.prompt, owner, requestId);
     });
@@ -125,9 +137,9 @@ export class ReaderStore {
 
   attachThread(run, threadId) {
     return this.transaction(() => {
-      if (!this.owns(run)) throw new Error('该回复正在恢复，请重新查看。');
+      if (!this.owns(run)) throw new Error('This response is being recovered. Reload the session.');
       const result = this.db.prepare('UPDATE stories SET thread_id = ? WHERE id = ? AND thread_id IS NULL').run(threadId, run.story_id);
-      if (!result.changes) throw new Error('该帖子已绑定会话。');
+      if (!result.changes) throw new Error('This story already has a session.');
     });
   }
 

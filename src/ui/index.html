@@ -1,65 +1,74 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>HN 阅读器</title>
+  <title>Hacker News Reader</title>
   <!-- reader styles -->
 </head>
 <body>
   <main class="reader">
     <header class="reader-header">
       <div class="header-line">
-        <div><div class="eyebrow">HACKER NEWS</div><h1>HN 阅读器</h1></div>
-        <button id="open-settings" type="button" aria-controls="settings" aria-expanded="false" disabled>总结 Prompt</button>
+        <div class="brand"><span class="brand-icon" aria-hidden="true"><!-- reader icon --></span><h1>Hacker News Reader</h1></div>
+        <button id="open-settings" type="button" aria-controls="settings" aria-expanded="false" disabled>Summary prompt</button>
       </div>
-      <nav id="dates" class="dates" aria-label="榜单日期"></nav>
+      <nav id="dates" class="dates" aria-label="Issue dates">
+        <div id="live-date" class="live-date"></div>
+        <div id="past-dates" class="past-dates"></div>
+      </nav>
       <section id="settings" class="settings" aria-labelledby="settings-label" hidden>
-        <label id="settings-label" for="prompt">总结 Prompt</label>
-        <p class="muted">保留 {帖子链接} 和 {评论链接}。修改后应用于首次打开的帖子。</p>
+        <label id="settings-label" for="prompt">Summary prompt</label>
+        <p class="muted">Include {article_url} and {discussion_url}. Changes apply to stories you open for the first time.</p>
         <textarea id="prompt" rows="4" maxlength="6000"></textarea>
         <div class="actions">
-          <button id="save-prompt" class="primary" type="button">保存</button>
-          <button id="reset-prompt" type="button">恢复默认</button>
+          <button id="save-prompt" class="primary" type="button">Save</button>
+          <button id="reset-prompt" type="button">Restore default</button>
           <p id="settings-status" class="muted" role="status"></p>
         </div>
       </section>
     </header>
     <div class="workspace">
-      <section class="list-pane" aria-label="帖子列表">
+      <section id="issue-pane" class="list-pane" aria-label="Stories">
         <div class="list-heading" id="issue-heading" hidden>
-          <div><h2 id="feed-label"></h2><p id="feed-range" class="muted"></p></div>
-          <a id="feed-source" target="_blank" rel="noopener noreferrer">HN Past ↗</a>
+          <h2 id="feed-label"></h2>
+          <p id="feed-range" class="muted"></p>
         </div>
         <p id="notice" class="notice" role="status" hidden></p>
         <div id="issue-state" class="issue-state" role="status">
-          <p id="issue-message">正在打开 HN 阅读器…</p>
-          <button id="retry-issue" type="button" hidden>重试</button>
+          <p id="issue-message">Opening Hacker News Reader…</p>
+          <button id="retry-issue" type="button" hidden>Retry</button>
         </div>
         <ol id="stories" class="stories"></ol>
       </section>
       <section id="welcome" class="welcome">
-        <p class="eyebrow">按帖对话</p>
-        <h2>选择一篇帖子</h2>
-        <p class="muted">第一次打开时，Codex 会读取原文和讨论，开始生成总结。</p>
+        <h2>Select a story</h2>
+        <p class="muted">Codex reads the article and its HN discussion the first time you open a story.</p>
       </section>
       <article id="detail" class="detail" aria-labelledby="story-title" hidden>
+        <button id="back-to-stories" class="back-to-stories" type="button">↑ Back to stories</button>
         <div class="detail-top"><p id="story-meta" class="story-meta"></p><span class="model">GPT‑6.1 Terra · Fast</span></div>
         <h2 id="story-title"></h2>
-        <div class="story-links">
-          <a id="original" target="_blank" rel="noopener noreferrer">查看原文 ↗</a>
-          <a id="discussion" target="_blank" rel="noopener noreferrer">查看 HN 讨论 ↗</a>
+        <div class="story-toolbar">
+          <div class="story-links">
+            <a id="original" target="_blank" rel="noopener noreferrer">Read article ↗</a>
+            <a id="discussion" target="_blank" rel="noopener noreferrer">HN discussion ↗</a>
+          </div>
+          <div class="actions">
+            <button id="mark-read-state" type="button" disabled>Mark as unread</button>
+            <button id="open-session" type="button" disabled>Open Codex session ↗</button>
+          </div>
         </div>
-        <div id="messages" class="messages" role="region" aria-label="帖子对话历史"></div>
+        <p id="story-status" class="muted" role="status"></p>
+        <div id="messages" class="messages" role="region" aria-label="Story conversation"></div>
         <div class="actions conversation-state">
           <p id="conversation-status" class="muted" role="status"></p>
-          <button id="retry-turn" type="button" hidden>在原会话重试</button>
-          <button id="retry-connection" type="button" hidden>重新读取会话</button>
+          <button id="retry-turn" type="button" hidden>Retry in this session</button>
+          <button id="retry-connection" type="button" hidden>Reload session</button>
         </div>
-        <div class="ask" role="group" aria-label="在当前帖子会话继续对话">
-          <label for="question">继续对话</label>
-          <textarea id="question" rows="2" maxlength="8000" placeholder="比如，评论区最有价值的不同观点是什么？" disabled></textarea>
-          <button id="send" class="primary" type="button" disabled>发送追问</button>
+        <div class="ask" role="group" aria-label="Continue this story conversation">
+          <textarea id="question" aria-label="Follow-up question" rows="2" maxlength="8000" placeholder="What do commenters disagree on?" disabled></textarea>
+          <button id="send" class="primary" type="button" disabled>Send</button>
         </div>
       </article>
     </div>

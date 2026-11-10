@@ -21,5 +21,5 @@ export function displayDate(date) {
 }
 
 export function displayRange(date) {
-  return `${displayDate(date)} 08:00 – ${displayDate(moveDate(date, 1))} 08:00（UTC+8）`;
+  return `${displayDate(date)} 08:00 – ${displayDate(moveDate(date, 1))} 08:00 (UTC+8)`;
 }

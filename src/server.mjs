@@ -1,19 +1,24 @@
 import { readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { CodexClient, modelLabel } from './codex.mjs';
+import { CodexClient, modelLabel, openCodexSession } from './codex.mjs';
 import { ReaderConversations } from './conversations.mjs';
 import { isDate } from './dates.mjs';
 import { fetchArchive, loadIssue } from './hn.mjs';
 import { ReaderStore, defaultPrompt } from './store.mjs';
 
-const version = '0.2.0';
-const ui = 'ui://hn-reader/v2.html';
+const version = '0.2.2';
+const ui = 'ui://hn-reader/v2.2.html';
 const mimeType = 'text/html;profile=mcp-app';
-const server = new McpServer({ name: 'hn-reader', version });
+const icon = readFileSync(join(__dirname, '../assets/hn.svg')).toString('base64');
+const server = new McpServer({
+  name: 'hn-reader', version,
+  icons: [{ src: `data:image/svg+xml;base64,${icon}`, mimeType: 'image/svg+xml', sizes: ['any'] }],
+});
 const dataDir = process.env.HN_DATA_DIR || join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'codex-hn-reader');
 const store = new ReaderStore(join(dataDir, 'reader.sqlite3'));
 const codex = new CodexClient(dataDir);
@@ -55,19 +60,19 @@ server.registerResource('hn-reader', ui, { mimeType }, async () => ({
 }));
 
 server.registerTool('open_hn_reader', {
-  title: 'HN 阅读器',
-  description: '打开 Hacker News 按日榜单阅读器。',
+  title: 'Hacker News Reader',
+  description: 'Open the Hacker News daily reader.',
   inputSchema: {},
   annotations: readOnly,
   _meta: {
     ui: { resourceUri: ui },
     'openai/ui': { entrypoints: [{ type: 'global' }, { type: 'thread' }] },
   },
-}, async () => dataResult({}, '已打开 HN 阅读器。'));
+}, async () => dataResult({}, 'Opened Hacker News Reader.'));
 
 server.registerTool('list_hn_issue', {
-  title: '读取 HN 每日榜单',
-  description: '读取 HN Past 指定 UTC 日期的前 10 条。默认当天，当天暂无数据时读取前一天。',
+  title: 'Read HN daily issue',
+  description: 'Read the top 10 stories for a UTC date from HN Past. If the date is omitted, use today, or yesterday if today is not yet available.',
   inputSchema: { date: date.optional() },
   annotations: readOnly,
 }, async ({ date }) => {
@@ -77,21 +82,31 @@ server.registerTool('list_hn_issue', {
     return dataResult(issue, JSON.stringify(issue));
   } catch (error) {
     console.error(`[hn-reader] HN archive: ${error.message}`);
-    return { isError: true, content: [{ type: 'text', text: '暂时无法读取 HN 榜单，请重试。' }] };
+    return { isError: true, content: [{ type: 'text', text: 'Could not load the HN issue. Try again.' }] };
   }
 });
 
 const generate = { readOnlyHint: false, destructiveHint: false, openWorldHint: true };
-appTool('open_hn_story', '打开帖子会话', { storyId }, ({ storyId }) => conversations.open(storyId), generate);
-appTool('send_hn_followup', '继续帖子会话', {
+appTool('open_hn_story', 'Open story conversation', { storyId }, ({ storyId }) => conversations.open(storyId), generate);
+appTool('set_hn_story_read', 'Set story read state', { storyId, read: z.boolean() },
+  ({ storyId, read }) => store.setRead(storyId, read), { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+appTool('open_hn_session', 'Open Codex session', { storyId }, async ({ storyId }) => {
+  await openCodexSession(store.story(storyId).thread_id);
+  return {};
+}, { readOnlyHint: true, openWorldHint: false });
+appTool('send_hn_followup', 'Continue story conversation', {
   storyId, requestId, text: z.string().trim().min(1).max(8_000),
 }, ({ storyId, requestId, text }) => conversations.send(storyId, text, requestId), generate);
-appTool('retry_hn_turn', '在原会话重试', { storyId, requestId, failedId: requestId },
+appTool('retry_hn_turn', 'Retry in the same session', { storyId, requestId, failedId: requestId },
   ({ storyId, requestId, failedId }) => conversations.retry(storyId, failedId, requestId), generate);
-appTool('get_hn_conversation', '读取会话和增量', { storyId, after: z.number().int().nonnegative().optional() },
-  ({ storyId, after }) => conversations.read(storyId, after));
-appTool('get_hn_reader_settings', '读取阅读器设置', {}, () => ({ prompt: store.prompt(), defaultPrompt, modelLabel }));
-appTool('set_hn_summary_prompt', '保存总结 Prompt', { prompt: z.string().trim().min(1).max(6_000).nullable() },
+appTool('get_hn_conversation', 'Read conversation and updates', {
+  storyId, after: z.number().int().nonnegative().optional(), refresh: z.boolean().optional(),
+}, ({ storyId, after, refresh }) => {
+  if (refresh) conversations.refresh(storyId);
+  return conversations.read(storyId, after);
+});
+appTool('get_hn_reader_settings', 'Read reader settings', {}, () => ({ prompt: store.prompt(), defaultPrompt, modelLabel }));
+appTool('set_hn_summary_prompt', 'Save summary prompt', { prompt: z.string().trim().min(1).max(6_000).nullable() },
   ({ prompt }) => ({ prompt: store.savePrompt(prompt) }), { readOnlyHint: false, destructiveHint: false });
 
 process.once('exit', () => codex.close());

@@ -70,7 +70,7 @@ export class ReaderConversations {
       }
       if (this.store.latestRun(id)?.id === latest.id) this.store.setThreadError(id, null);
     }).catch((error) => {
-      if (this.store.latestRun(id)?.id === latest.id) this.store.setThreadError(id, `暂时无法读取该帖的 Codex 会话。${error.message}`);
+      if (this.store.latestRun(id)?.id === latest.id) this.store.setThreadError(id, `Could not load this Codex session. ${error.message}`);
     }).finally(() => this.restores.delete(id));
     this.restores.set(id, task);
   }
@@ -97,7 +97,7 @@ export class ReaderConversations {
         return;
       }
     }
-    this.store.finish(run, 'interrupted', '上次生成中断，可以在原会话重试。');
+    this.store.finish(run, 'interrupted', 'The response was interrupted. You can retry in this session.');
   }
 
   async generate(run) {
@@ -111,7 +111,7 @@ export class ReaderConversations {
         await this.codex.resume(threadId);
         this.store.setThreadError(story.id, null);
       } catch (error) {
-        const message = `无法恢复该帖的 Codex 会话。${error.message}`;
+        const message = `Could not resume this Codex session. ${error.message}`;
         this.store.setThreadError(story.id, message);
         throw new Error(message);
       }
@@ -120,7 +120,7 @@ export class ReaderConversations {
     const commentary = new Set();
     let rejectedModel = false;
     const turn = await this.codex.run(threadId, run, (method, params) => {
-      if (!this.store.owns(run)) throw new Error('该回复正在恢复。');
+      if (!this.store.owns(run)) throw new Error('This response is being recovered.');
       const item = params.item;
       if (method === 'turn/started') this.store.bindTurn(run, params.turn.id);
       if (method === 'model/rerouted' && params.fromModel !== params.toModel) rejectedModel = true;
@@ -137,7 +137,7 @@ export class ReaderConversations {
 
     if (rejectedModel || turn.rerouted) {
       this.store.clearOutput(run.id);
-      this.store.finish(run, 'failed', 'Codex 未能保持 GPT‑6.1 Terra Fast，本轮已停止。');
+      this.store.finish(run, 'failed', 'Codex could not keep GPT‑6.1 Terra Fast. The response was stopped.');
       return;
     }
     this.store.bindTurn(run, turn.id);

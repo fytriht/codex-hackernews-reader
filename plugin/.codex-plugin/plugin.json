@@ -1,17 +1,18 @@
 {
   "name": "hn-reader",
-  "version": "0.2.0",
-  "description": "在 Codex 侧栏阅读 Hacker News 每日 Top 10，查看中文摘要并追问。",
+  "version": "0.2.2",
+  "description": "Read daily Hacker News stories and continue their Codex sessions.",
   "requires_local_executor": true,
   "mcpServers": "./.mcp.json",
   "interface": {
-    "displayName": "HN 阅读器",
-    "shortDescription": "按日阅读 Hacker News Top 10",
-    "longDescription": "在侧栏浏览 Hacker News 每日榜单，阅读原文摘要和讨论要点，带上帖子上下文向 Codex 追问。",
+    "displayName": "Hacker News Reader",
+    "shortDescription": "Browse the Hacker News Top 10 by date",
+    "longDescription": "Browse Hacker News issues in the sidebar, read summaries of articles and discussions, and ask follow-up questions in each story’s Codex session.",
     "developerName": "HN Reader",
     "category": "Productivity",
     "capabilities": ["Read"],
-    "brandColor": "#C95116",
+    "brandColor": "#E85100",
+    "composerIcon": "./assets/hn.svg",
     "logo": "./assets/hn.svg"
   }
 }

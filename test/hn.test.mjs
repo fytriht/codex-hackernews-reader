@@ -66,5 +66,5 @@ test('the UTC archive day rolls over at 08:00 in UTC+8', () => {
   assert.deepEqual(recentDates('2026-11-02'), [
     '2026-11-02', '2026-11-01', '2026-10-31', '2026-10-30', '2026-10-29', '2026-10-28', '2026-10-27',
   ]);
-  assert.equal(displayRange('2026-12-31'), '12/31 08:00 – 01/01 08:00（UTC+8）');
+  assert.equal(displayRange('2026-12-31'), '12/31 08:00 – 01/01 08:00 (UTC+8)');
 });

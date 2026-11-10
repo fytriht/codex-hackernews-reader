@@ -3,20 +3,23 @@ import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { displayDate, displayRange, moveDate, recentDates, utcDate } from '../dates.mjs';
 
-const app = new App({ name: 'HN 阅读器', version: '0.2.0' });
+const app = new App({ name: 'Hacker News Reader', version: '0.2.2' });
 const el = (id) => document.getElementById(id);
 const dates = el('dates');
 const storyList = el('stories');
 const messages = el('messages');
 const question = el('question');
+const sessionButton = el('open-session');
+const readButton = el('mark-read-state');
 const issues = new Map();
 const issueErrors = new Set();
 const issueRequests = new Map();
-const readIds = new Set();
+const readStates = new Map();
+let readRevision = 0;
 const drafts = new Map();
 const pendingQuestions = new Map();
 let today = utcDate();
-let selectedDate = null;
+let selectedDate = moveDate(today, -1);
 let view;
 let pollTimer;
 
@@ -34,43 +37,70 @@ function text(id, value) {
 async function call(name, args = {}) {
   const result = await app.callServerTool({ name, arguments: args });
   if (result.isError || !result.structuredContent) {
-    throw new Error(result.content?.find((item) => item.type === 'text')?.text ?? '请求未完成，请重试。');
+    throw new Error(result.content?.find((item) => item.type === 'text')?.text ?? 'The request failed. Try again.');
   }
   return result.structuredContent;
 }
 
+function isRead(id) {
+  return readStates.get(id)?.read === true;
+}
+
+function rememberRead(id, read, revision = ++readRevision) {
+  if (revision >= (readStates.get(id)?.revision ?? 0)) readStates.set(id, { read, revision });
+}
+
+function statusDot() {
+  const dot = node('span', 'status-dot');
+  dot.setAttribute('aria-hidden', 'true');
+  return dot;
+}
+
+function updateDot(button, unread) {
+  button.querySelector('.status-dot').classList.toggle('unread-dot', unread === true);
+  if (unread === undefined) button.removeAttribute('aria-description');
+  else button.setAttribute('aria-description', unread ? 'Unread' : 'Read');
+}
+
 function renderDates() {
-  const previous = new Map([...dates.children].map((button) => [button.dataset.date, button]));
+  const previous = new Map([...dates.querySelectorAll('.date-tab')].map((button) => [button.dataset.date, button]));
   const buttons = recentDates(today).map((date, index) => {
     const key = index ? date : '';
-    const button = previous.get(key) ?? node('button', 'date-tab');
-    button.type = 'button';
-    button.dataset.date = key;
+    let button = previous.get(key);
+    if (!button) {
+      button = node('button', 'date-tab');
+      button.type = 'button';
+      button.dataset.date = key;
+      button.append(node('span', 'date-label', index ? displayDate(date) : 'Today · Live'), statusDot());
+    }
     button.setAttribute('aria-pressed', String((selectedDate ?? '') === key));
     const issue = issues.get(date);
-    const unread = issue?.stories.filter((story) => !readIds.has(story.id)).length;
-    const state = issueErrors.has(date) ? '读取失败' : unread === undefined ? '—' : unread ? `${unread} 未读` : '已读';
-    button.replaceChildren(node('span', 'date-label', index ? displayDate(date) : '今日实时'), node('span', 'date-status', state));
+    updateDot(button, issue?.stories.some((story) => !isRead(story.id)));
+    button.title = !issue && issueErrors.has(date) ? 'Issue unavailable' : '';
     return button;
   });
-  if (buttons.some((button, index) => dates.children[index] !== button)) dates.replaceChildren(...buttons);
+  const [live, ...past] = buttons;
+  if (el('live-date').firstElementChild !== live) el('live-date').replaceChildren(live);
+  if (past.some((button, index) => el('past-dates').children[index] !== button)) el('past-dates').replaceChildren(...past);
 }
 
 function loadDate(date, { silent = false } = {}) {
   const day = date ?? today;
   if (issueRequests.has(day)) return issueRequests.get(day);
   issueErrors.delete(day);
+  const revision = ++readRevision;
   const request = call('list_hn_issue', date ? { date } : {}).then((issue) => {
     if (!date && issue.latest !== today) {
       today = issue.latest;
       prefetchDates();
     }
     issues.set(issue.requestedDate, issue);
-    for (const story of issue.stories) if (story.read) readIds.add(story.id);
+    for (const story of issue.stories) rememberRead(story.id, story.read, revision);
   }).catch(() => issueErrors.add(day)).finally(() => {
     issueRequests.delete(day);
     renderDates();
     if ((selectedDate ?? today) === day || (!date && !selectedDate)) renderIssue();
+    else updateRows();
   });
   issueRequests.set(day, request);
   if (!silent && (selectedDate ?? today) === day) renderIssue();
@@ -93,26 +123,36 @@ function renderIssue() {
   el('issue-heading').hidden = !issue;
   el('issue-state').hidden = !error && Boolean(issue?.stories.length);
   el('retry-issue').hidden = !error;
-  text('issue-message', error ? '暂时无法读取 HN 榜单，请重试。' : issue ? '本期暂无榜单。' : '正在读取 HN 榜单…');
+  text('issue-message', error ? 'Could not load the HN issue. Try again.' : issue ? 'No stories for this issue.' : 'Loading the HN issue…');
   el('notice').hidden = !issue || issue.requestedDate === issue.date;
   if (issue) {
     text('feed-label', `${displayDate(issue.date)} · Top ${issue.stories.length}`);
     text('feed-range', displayRange(issue.date));
-    text('notice', `今日暂无榜单，正在显示 ${displayDate(issue.date)}。`);
-    el('feed-source').href = issue.source;
+    text('notice', `Today's issue is not available yet. Showing ${displayDate(issue.date)}.`);
   }
-  storyList.replaceChildren(...(issue?.stories ?? []).map((story) => {
-    const row = node('li', '');
-    const button = node('button', 'story');
-    button.type = 'button';
-    button.dataset.storyId = story.id;
-    const info = node('span', 'row-content');
-    info.append(node('span', 'row-title', story.title), node('span', 'row-meta', `${story.site} · ${story.comments} 条评论`));
-    button.append(node('span', 'rank', story.rank), info, node('span', 'read-state'));
-    button.addEventListener('click', () => openStory(story));
-    row.append(button);
-    return row;
-  }));
+  const rows = new Map([...storyList.children].map((row) => [Number(row.firstChild.dataset.storyId), row]));
+  for (const [index, story] of (issue?.stories ?? []).entries()) {
+    let row = rows.get(story.id);
+    if (!row) {
+      row = node('li', '');
+      const button = node('button', 'story');
+      button.type = 'button';
+      button.dataset.storyId = story.id;
+      const info = node('span', 'row-content');
+      info.append(node('span', 'row-title'), node('span', 'row-meta'));
+      button.append(node('span', 'rank'), info, statusDot());
+      button.addEventListener('click', () => openStory(row.story));
+      row.append(button);
+    }
+    rows.delete(story.id);
+    row.story = story;
+    const commentCount = `${story.comments} ${story.comments === 1 ? 'comment' : 'comments'}`;
+    row.querySelector('.rank').textContent = story.rank;
+    row.querySelector('.row-title').textContent = story.title;
+    row.querySelector('.row-meta').textContent = `${story.site} · ${commentCount}`;
+    if (storyList.children[index] !== row) storyList.insertBefore(row, storyList.children[index] ?? null);
+  }
+  for (const row of rows.values()) row.remove();
   updateRows();
 }
 
@@ -120,9 +160,32 @@ function updateRows() {
   for (const button of storyList.querySelectorAll('.story')) {
     const id = Number(button.dataset.storyId);
     button.setAttribute('aria-pressed', String(view?.story.id === id));
-    const read = readIds.has(id);
-    button.classList.toggle('unread', !read);
-    button.querySelector('.read-state').textContent = read ? '已读' : '未读';
+    updateDot(button, !isRead(id));
+  }
+  if (view) renderReadButton(view);
+}
+
+function renderReadButton(current) {
+  text('mark-read-state', current.opened && !isRead(current.story.id) ? 'Mark as read' : 'Mark as unread');
+  readButton.disabled = !current.opened || Boolean(current.readPending);
+}
+
+async function changeRead(current, read) {
+  if (!current.opened || current.readPending || isRead(current.story.id) === read) return;
+  current.readPending = true;
+  renderReadButton(current);
+  text('story-status', '');
+  try {
+    const result = await call('set_hn_story_read', { storyId: current.story.id, read });
+    rememberRead(current.story.id, result.read);
+    updateRows();
+    renderDates();
+    if (current === view) text('story-status', read ? '' : 'Marked as unread.');
+  } catch (error) {
+    if (current === view) text('story-status', error.message);
+  } finally {
+    current.readPending = false;
+    if (current === view) renderReadButton(current);
   }
 }
 
@@ -150,23 +213,19 @@ function applyConversation(current, data, reset = false) {
     if (event.kind === 'remove') current.parts.delete(key);
     else {
       const previous = event.kind === 'delta' ? current.parts.get(key)?.text ?? '' : '';
-      current.parts.set(key, { runId: event.runId, text: previous + event.text, final: event.kind === 'final' });
+      current.parts.set(key, { runId: event.runId, text: previous + event.text });
     }
   }
   current.cursor = data.cursor;
+  current.threadId = data.threadId;
   current.turns = data.turns;
   current.error = data.error;
   current.checking = data.checking;
   renderConversation(current);
 }
 
-function replyBody(part) {
-  const body = node('div', part.final ? 'reply-body' : 'reply-body streaming');
-  if (!part.final) {
-    body.textContent = part.text;
-    return body;
-  }
-  const fragment = DOMPurify.sanitize(marked.parse(part.text), {
+function renderMarkdown(body, markdown) {
+  const fragment = DOMPurify.sanitize(marked.parse(markdown), {
     RETURN_DOM_FRAGMENT: true,
     ALLOWED_TAGS: ['a', 'p', 'br', 'strong', 'em', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'table', 'thead', 'tbody', 'tr', 'th', 'td'],
     ALLOWED_ATTR: ['href'],
@@ -175,8 +234,14 @@ function replyBody(part) {
     if (!/^https?:\/\//i.test(link.getAttribute('href') ?? '')) link.removeAttribute('href');
     else { link.target = '_blank'; link.rel = 'noopener noreferrer'; }
   }
-  body.append(fragment);
-  return body;
+  // Keep unchanged blocks in place while the last paragraph grows.
+  const previous = [...body.childNodes];
+  const blocks = [...fragment.childNodes];
+  for (const [index, block] of blocks.entries()) {
+    if (!previous[index]) body.append(block);
+    else if (!previous[index].isEqualNode(block)) previous[index].replaceWith(block);
+  }
+  for (const leftover of previous.slice(blocks.length)) leftover.remove();
 }
 
 function renderConversation(current) {
@@ -188,35 +253,63 @@ function renderConversation(current) {
   }
   const latest = current.turns.at(-1);
   const running = latest?.status === 'running';
-  const status = current.connectionError || current.error || (current.pending || current.checking ? '正在连接会话…' : running ? 'Codex 正在生成…' : '');
+  const status = current.connectionError || current.error || (current.pending || current.checking ? 'Connecting to session…' : running ? 'Codex is responding…' : '');
   text('conversation-status', status);
   el('retry-turn').hidden = current.pending || !['failed', 'interrupted'].includes(latest?.status);
   el('retry-connection').hidden = !current.connectionError && !current.error;
   question.disabled = current.pending || current.checking || Boolean(current.error || current.connectionError) || latest?.status !== 'completed';
   el('send').disabled = question.disabled || !question.value.trim();
+  sessionButton.disabled = !current.threadId || current.openingSession;
+  renderReadButton(current);
 }
 
 function renderMessages(current) {
   const pinned = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 48;
   const outputs = new Map();
-  for (const part of current.parts.values()) {
-    if (!outputs.has(part.runId)) outputs.set(part.runId, []);
-    outputs.get(part.runId).push(part);
+  for (const [key, part] of current.parts) {
+    if (!outputs.has(part.runId)) outputs.set(part.runId, new Map());
+    outputs.get(part.runId).set(key, part.text);
   }
-  messages.replaceChildren(...current.turns.map((turn) => {
-    const section = node('section', 'turn');
-    const input = turn.kind === 'summary' ? '总结这篇帖子' : turn.prompt;
-    section.append(node('p', 'user-message', input));
-    const parts = outputs.get(turn.id);
-    if (parts?.length) {
+  for (const turn of current.turns) {
+    let rendered = current.rendered.get(turn.id);
+    if (!rendered) {
+      const section = node('section', 'turn');
       const reply = node('div', 'assistant-message');
-      reply.append(node('p', 'message-label', turn.kind === 'summary' ? 'Codex 总结' : 'Codex'));
-      for (const part of parts) reply.append(replyBody(part));
-      section.append(reply);
+      const error = node('p', 'turn-error');
+      reply.append(node('p', 'message-label', turn.kind === 'summary' ? 'Codex summary' : 'Codex'));
+      section.append(node('p', 'user-message', turn.prompt), reply, error);
+      messages.append(section);
+      rendered = { section, reply, error, parts: new Map() };
+      current.rendered.set(turn.id, rendered);
     }
-    if (['failed', 'interrupted'].includes(turn.status)) section.append(node('p', 'turn-error', turn.error || '这次回复已中断。'));
-    return section;
-  }));
+    const parts = outputs.get(turn.id);
+    rendered.reply.hidden = !parts?.size;
+    for (const [key, part] of rendered.parts) {
+      if (parts?.has(key)) continue;
+      part.body.remove();
+      rendered.parts.delete(key);
+    }
+    for (const [key, markdown] of parts ?? []) {
+      let part = rendered.parts.get(key);
+      if (!part) {
+        part = { body: node('div', 'reply-body') };
+        rendered.reply.append(part.body);
+        rendered.parts.set(key, part);
+      }
+      if (markdown !== part.markdown) {
+        renderMarkdown(part.body, markdown);
+        part.markdown = markdown;
+      }
+    }
+    rendered.error.hidden = !['failed', 'interrupted'].includes(turn.status);
+    if (!rendered.error.hidden) rendered.error.textContent = turn.error || 'This response was interrupted.';
+  }
+  const turnIds = new Set(current.turns.map(({ id }) => id));
+  for (const [id, rendered] of current.rendered) {
+    if (turnIds.has(id)) continue;
+    rendered.section.remove();
+    current.rendered.delete(id);
+  }
   if (pinned) messages.scrollTop = messages.scrollHeight;
 }
 
@@ -252,8 +345,9 @@ async function updateConversation(current, tool, args = {}) {
       if (drafts.get(current.story.id)?.trim() === sent.text) drafts.delete(current.story.id);
       if (current === view && question.value.trim() === sent.text) question.value = '';
     }
-    if (tool === 'open_hn_story') {
-      readIds.add(current.story.id);
+    if (tool === 'open_hn_story' && !current.opened) {
+      current.opened = true;
+      rememberRead(current.story.id, true);
       updateRows();
       renderDates();
     }
@@ -269,13 +363,17 @@ async function updateConversation(current, tool, args = {}) {
 }
 
 function openStory(story) {
-  if (view?.story.id === story.id) return;
-  view = { story, cursor: 0, turns: [], parts: new Map() };
+  if (view?.story.id === story.id) {
+    changeRead(view, true);
+    return;
+  }
+  view = { story, cursor: 0, turns: [], parts: new Map(), rendered: new Map() };
   el('welcome').hidden = true;
   el('detail').hidden = false;
   messages.replaceChildren();
   text('story-title', story.title);
-  text('story-meta', `${story.site} · ${story.comments} 条评论`);
+  text('story-meta', story.site);
+  text('story-status', '');
   el('original').href = story.url;
   el('original').hidden = story.url === story.discussionUrl;
   el('discussion').href = story.discussionUrl;
@@ -300,11 +398,36 @@ dates.addEventListener('click', (event) => {
   if (button) showDate(button.dataset.date || null);
 });
 el('retry-issue').addEventListener('click', () => loadDate(selectedDate));
-el('retry-connection').addEventListener('click', () => { if (view && !view.pending) updateConversation(view, 'open_hn_story'); });
+el('back-to-stories').addEventListener('click', () => {
+  el('issue-pane').scrollIntoView({ block: 'start' });
+  storyList.querySelector('.story[aria-pressed="true"]')?.focus({ preventScroll: true });
+});
+el('retry-connection').addEventListener('click', () => {
+  if (!view || view.pending) return;
+  if (view.opened) updateConversation(view, 'get_hn_conversation', { refresh: true });
+  else updateConversation(view, 'open_hn_story');
+});
 el('retry-turn').addEventListener('click', () => {
   if (view && !view.pending) updateConversation(view, 'retry_hn_turn', { failedId: view.turns.at(-1).id, requestId: crypto.randomUUID() });
 });
 el('send').addEventListener('click', sendQuestion);
+readButton.addEventListener('click', () => { if (view) changeRead(view, !isRead(view.story.id)); });
+sessionButton.addEventListener('click', async () => {
+  const current = view;
+  if (!current?.threadId || current.openingSession) return;
+  current.openingSession = true;
+  sessionButton.disabled = true;
+  text('story-status', 'Opening Codex session…');
+  try {
+    await call('open_hn_session', { storyId: current.story.id });
+    if (current === view) text('story-status', '');
+  } catch (error) {
+    if (current === view) text('story-status', error.message);
+  } finally {
+    current.openingSession = false;
+    renderConversation(current);
+  }
+});
 question.addEventListener('input', () => {
   if (!view) return;
   drafts.set(view.story.id, question.value);
@@ -328,7 +451,7 @@ el('open-settings').addEventListener('click', async () => {
   el('open-settings').setAttribute('aria-expanded', String(!settings.hidden));
   if (settings.hidden) return;
   busySettings(true);
-  text('settings-status', '正在读取…');
+  text('settings-status', 'Loading…');
   try {
     prompt.value = (await call('get_hn_reader_settings')).prompt;
     text('settings-status', '');
@@ -340,7 +463,7 @@ async function savePrompt(value) {
   busySettings(true);
   try {
     prompt.value = (await call('set_hn_summary_prompt', { prompt: value })).prompt;
-    text('settings-status', value === null ? '已恢复默认模板。' : '已保存。');
+    text('settings-status', value === null ? 'Default prompt restored.' : 'Saved.');
   } catch (error) { text('settings-status', error.message); }
   finally { busySettings(false); }
 }
@@ -363,7 +486,7 @@ function refreshLive() {
   const current = utcDate();
   if (current !== today) {
     today = current;
-    if (selectedDate && !recentDates(today).includes(selectedDate)) showDate(null);
+    if (selectedDate && !recentDates(today).includes(selectedDate)) showDate(moveDate(today, -1));
     renderDates();
     prefetchDates();
   }
@@ -383,8 +506,9 @@ app.connect().then(() => {
   setTheme(app.getHostContext());
   el('open-settings').disabled = false;
   renderDates();
-  loadDate(null);
+  loadDate(selectedDate);
+  loadDate(null, { silent: true });
   prefetchDates();
   setInterval(refreshLive, 60_000);
   scheduleRollover();
-}).catch(() => text('issue-message', '无法连接插件宿主，请从 Codex 侧栏重新打开 HN 阅读器。'));
+}).catch(() => text('issue-message', 'Could not connect. Reopen Hacker News Reader from the Codex sidebar.'));

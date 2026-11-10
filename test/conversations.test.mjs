@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { CodexClient, model, serviceTier } from '../src/codex.mjs';
+import { CodexClient, model, openCodexSession, serviceTier } from '../src/codex.mjs';
 import { ReaderConversations } from '../src/conversations.mjs';
 import { ReaderStore, defaultPrompt } from '../src/store.mjs';
 
@@ -25,14 +25,25 @@ test('read state is shared across dates and persistent, as are Prompt settings a
   t.after(() => { first.db.close(); other.db.close(); rmSync(directory, { recursive: true, force: true }); });
   assert.equal(first.addIssue([story])[0].read, false);
   assert.equal(first.prompt(), defaultPrompt);
-  assert.throws(() => first.savePrompt('只看 {帖子链接}'), /两个变量/);
+  assert.throws(() => first.savePrompt('Read {article_url}'), /Include both/);
   first.savePrompt('看 {帖子链接}；讨论见 {评论链接}。');
   const run = first.open(story.id, 'one');
   assert.equal(run.prompt, `看 ${story.url}；讨论见 ${story.discussionUrl}。`);
   assert.equal(other.open(story.id, 'two'), null);
   assert.equal(other.addIssue([{ ...story, rank: 4 }])[0].read, true);
+  first.attachThread(run, 'thread-42');
+  assert.deepEqual(first.setRead(story.id, false), { read: false });
+  assert.equal(other.addIssue([{ ...story, rank: 5 }])[0].read, false);
+  assert.equal(other.story(story.id).thread_id, 'thread-42');
+  assert.equal(other.open(story.id, 'two'), null);
+  assert.equal(first.addIssue([story])[0].read, true);
   assert.equal(other.savePrompt(null), defaultPrompt);
   assert.equal(first.latestRun(story.id).prompt, run.prompt);
+  const newStory = { ...story, id: 43 };
+  other.addIssue([newStory]);
+  const next = other.open(newStory.id, 'two');
+  assert.ok(next.prompt.includes(story.url) && next.prompt.includes(story.discussionUrl));
+  assert.match(next.prompt, /^请阅读 .*，用简体中文总结/);
 });
 
 test('a live summary yields deltas, then calibrates the final text and continues in the same thread', async (t) => {
@@ -57,7 +68,7 @@ test('a live summary yields deltas, then calibrates the final text and continues
   await new Promise(setImmediate);
   const partial = reader.read(story.id, 0);
   assert.deepEqual(partial.events.map(({ kind, text }) => [kind, text]), [['delta', '部分输出']]);
-  assert.throws(() => reader.send(story.id, '问题', requestId), /请先完成/);
+  assert.throws(() => reader.send(story.id, '问题', requestId), /Wait for the current response/);
   release();
   await reader.tasks.get(story.id);
   const final = reader.read(story.id, partial.cursor);
@@ -98,7 +109,7 @@ test('interrupted summaries can retry, but a missing bound thread is never repla
   const result = reader.read(story.id);
   assert.equal(result.threadId, 'missing-thread');
   assert.equal(result.turns.at(-1).status, 'failed');
-  assert.match(result.error, /无法恢复/);
+  assert.match(result.error, /Could not resume/);
 });
 
 test('the model check rejects Terra when its Fast tier is absent', async () => {
@@ -108,4 +119,15 @@ test('the model check rejects Terra when its Fast tier is absent', async () => {
   await assert.rejects(client.checkModel(), /Terra Fast/);
   client.request = async () => ({ data: [{ model, serviceTiers: [{ id: serviceTier }] }] });
   await client.checkModel();
+});
+
+test('the desktop launcher targets a bound Codex thread and rejects missing or malformed IDs', async () => {
+  const launch = async (file, args) => {
+    assert.equal(file, '/usr/bin/open');
+    assert.deepEqual(args, ['-b', 'com.openai.codex', `codex://threads/${requestId}`]);
+  };
+  await openCodexSession(requestId, launch);
+  await assert.rejects(openCodexSession(null, launch), /does not have a Codex session/);
+  await assert.rejects(openCodexSession('new?prompt=untrusted', launch), /does not have a Codex session/);
+  await assert.rejects(openCodexSession(requestId, async () => { throw new Error('Launch failed'); }), /Could not open/);
 });
