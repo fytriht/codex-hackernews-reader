@@ -60,7 +60,7 @@ export class CodexClient {
       try { this.receive(JSON.parse(line)); } catch (error) { console.error(`[hn-reader] Codex event: ${error.message}`); }
     });
     try {
-      await this.request('initialize', { clientInfo: { name: 'hn_reader', version: '0.2.7' }, capabilities: { experimentalApi: true } });
+      await this.request('initialize', { clientInfo: { name: 'hn_reader', version: '0.2.9' }, capabilities: { experimentalApi: true } });
       this.write({ method: 'initialized' });
     } catch (error) {
       child.kill();

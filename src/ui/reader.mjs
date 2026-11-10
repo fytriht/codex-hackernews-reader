@@ -3,7 +3,7 @@ import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { displayDate, displayRange, moveDate, recentDates, utcDate } from '../dates.mjs';
 
-const app = new App({ name: 'Hacker News Reader', version: '0.2.7' });
+const app = new App({ name: 'Hacker News Reader', version: '0.2.9' });
 const el = (id) => document.getElementById(id);
 const listPane = el('issue-pane');
 const detail = el('detail');
@@ -190,8 +190,14 @@ function addArchiveEdition(date) {
   section.append(heading, container);
   const edition = { section, toggle, status, container, body: issueBody(container, date) };
   toggle.addEventListener('click', () => {
+    // A stacked heading has moved away from the start of its open issue.
+    if (!container.hidden && Math.abs(heading.getBoundingClientRect().bottom - container.getBoundingClientRect().top) > 0.5) {
+      scrollToEdition(edition.body);
+      return;
+    }
     edition.manual = container.hidden;
     renderArchive();
+    if (edition.manual) revealEdition(edition);
   });
   archiveEditions.set(date, edition);
   return edition;
@@ -199,6 +205,7 @@ function addArchiveEdition(date) {
 
 function renderArchive() {
   const dates = recentDates(today).slice(1);
+  archiveList.style.setProperty('--edition-count', dates.length);
   for (const [date, edition] of archiveEditions) {
     if (dates.includes(date)) continue;
     edition.section.remove();
@@ -206,7 +213,10 @@ function renderArchive() {
   }
   for (const [index, date] of dates.entries()) {
     const edition = archiveEditions.get(date) ?? addArchiveEdition(date);
-    if (archiveList.children[index] !== edition.section) archiveList.insertBefore(edition.section, archiveList.children[index] ?? null);
+    if (archiveList.children[index] !== edition.section) {
+      archiveList.insertBefore(edition.section, archiveList.children[index] ?? null);
+    }
+    edition.section.style.setProperty('--edition-index', index);
     const issue = issues.get(date);
     const error = issueErrors.has(date);
     const unread = issue?.stories.filter((story) => !isRead(story.id)).length ?? 0;
@@ -218,6 +228,19 @@ function renderArchive() {
     edition.status.toggleAttribute('data-unread', !error && unread > 0);
     renderIssueBody(edition.body, issue, error);
   }
+}
+
+function scrollToEdition(body) {
+  (body.range.hidden ? body.status : body.range).scrollIntoView({ block: 'start' });
+}
+
+function revealEdition({ body }) {
+  const first = body.stories.querySelector('.story') ?? body.status;
+  const { top, bottom } = first.getBoundingClientRect();
+  const { top: listTop, bottom: listBottom } = listPane.getBoundingClientRect();
+  const { scrollMarginBlockStart, scrollMarginBlockEnd } = getComputedStyle(first);
+  if (top >= listTop + parseFloat(scrollMarginBlockStart) && bottom <= listBottom - parseFloat(scrollMarginBlockEnd)) return;
+  scrollToEdition(body);
 }
 
 const todayBody = issueBody(el('today-issue'));
@@ -310,8 +333,10 @@ function openArchiveDate(date) {
   feeds.archive.detailOpen = false;
   renderArchive();
   showFeed('archive');
-  edition?.toggle.focus();
-  edition?.toggle.scrollIntoView({ block: 'nearest' });
+  if (edition) {
+    edition.toggle.focus({ preventScroll: true });
+    revealEdition(edition);
+  }
 }
 
 function applyConversation(current, data, reset = false) {
