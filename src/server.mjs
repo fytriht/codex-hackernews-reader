@@ -11,8 +11,8 @@ import { isDate } from './dates.mjs';
 import { fetchArchive, loadIssue } from './hn.mjs';
 import { ReaderStore, defaultPrompt } from './store.mjs';
 
-const version = '0.2.4';
-const ui = 'ui://hn-reader/v2.4.html';
+const version = '0.2.5';
+const ui = 'ui://hn-reader/v2.5.html';
 const mimeType = 'text/html;profile=mcp-app';
 const icon = readFileSync(join(__dirname, '../assets/hn.svg')).toString('base64');
 const server = new McpServer({

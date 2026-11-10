@@ -3,8 +3,9 @@ import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 
 export const model = 'gpt-6.1-terra';
+export const effort = 'medium';
 export const serviceTier = 'priority';
-export const modelLabel = 'GPT‑6.1 Terra · Fast';
+export const modelLabel = 'GPT‑6.1 Terra · Medium · Fast';
 
 export async function openCodexSession(threadId, run = promisify(execFile)) {
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(threadId ?? '')) {
@@ -59,7 +60,7 @@ export class CodexClient {
       try { this.receive(JSON.parse(line)); } catch (error) { console.error(`[hn-reader] Codex event: ${error.message}`); }
     });
     try {
-      await this.request('initialize', { clientInfo: { name: 'hn_reader', version: '0.2.4' }, capabilities: { experimentalApi: true } });
+      await this.request('initialize', { clientInfo: { name: 'hn_reader', version: '0.2.5' }, capabilities: { experimentalApi: true } });
       this.write({ method: 'initialized' });
     } catch (error) {
       child.kill();
@@ -124,6 +125,9 @@ export class CodexClient {
       if (!terra?.serviceTiers?.some(({ id }) => id === serviceTier)) {
         throw new Error('GPT‑6.1 Terra Fast is unavailable for this Codex account or runtime.');
       }
+      if (!terra.supportedReasoningEfforts?.some(({ reasoningEffort }) => reasoningEffort === effort)) {
+        throw new Error('GPT‑6.1 Terra does not support Medium reasoning in this Codex runtime.');
+      }
     }).catch((error) => {
       this.modelCheck = undefined;
       throw error;
@@ -179,7 +183,7 @@ export class CodexClient {
       active.reject(new Error('Codex timed out. You can retry in this session.'));
     }, 600_000);
     this.request('turn/start', {
-      threadId, model, serviceTier, clientUserMessageId: id, input: [{ type: 'text', text: prompt }],
+      threadId, model, effort, serviceTier, clientUserMessageId: id, input: [{ type: 'text', text: prompt }],
     }).then(({ turn }) => {
       if (!active.turnId) {
         active.turnId = turn.id;

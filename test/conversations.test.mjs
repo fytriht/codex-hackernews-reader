@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { CodexClient, model, openCodexSession, serviceTier } from '../src/codex.mjs';
+import { CodexClient, effort, model, openCodexSession, serviceTier } from '../src/codex.mjs';
 import { ReaderConversations } from '../src/conversations.mjs';
 import { ReaderStore, defaultPrompt } from '../src/store.mjs';
 
@@ -154,12 +154,15 @@ test('the original Desktop session opens only after the writer releases it', asy
   await reader.openSession(story.id, launch);
 });
 
-test('the model check rejects Terra when its Fast tier is absent', async () => {
+test('the model check requires both Fast and Medium for Terra', async () => {
   const client = new CodexClient('.');
   client.connect = async () => {};
   client.request = async () => ({ data: [{ model, serviceTiers: [] }] });
   await assert.rejects(client.checkModel(), /Terra Fast/);
-  client.request = async () => ({ data: [{ model, serviceTiers: [{ id: serviceTier }] }] });
+  const terra = { model, serviceTiers: [{ id: serviceTier }], supportedReasoningEfforts: [{ reasoningEffort: 'high' }] };
+  client.request = async () => ({ data: [terra] });
+  await assert.rejects(client.checkModel(), /Medium reasoning/);
+  terra.supportedReasoningEfforts.push({ reasoningEffort: effort });
   await client.checkModel();
 });
 

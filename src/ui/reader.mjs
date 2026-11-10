@@ -3,7 +3,7 @@ import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { displayDate, displayRange, moveDate, recentDates, utcDate } from '../dates.mjs';
 
-const app = new App({ name: 'Hacker News Reader', version: '0.2.4' });
+const app = new App({ name: 'Hacker News Reader', version: '0.2.5' });
 const el = (id) => document.getElementById(id);
 const dates = el('dates');
 const storyList = el('stories');
@@ -189,13 +189,17 @@ async function changeRead(current, read) {
   }
 }
 
+function closeStory() {
+  clearTimeout(pollTimer);
+  view = undefined;
+  el('welcome').hidden = false;
+  el('detail').hidden = true;
+}
+
 function showDate(date) {
   if (selectedDate !== date) {
     selectedDate = date;
-    clearTimeout(pollTimer);
-    view = undefined;
-    el('welcome').hidden = false;
-    el('detail').hidden = true;
+    closeStory();
   }
   renderDates();
   renderIssue();
@@ -394,9 +398,11 @@ function openStory(story) {
     return;
   }
   view = { story, cursor: 0, turns: [], parts: new Map(), rendered: new Map() };
+  const detail = el('detail');
   el('welcome').hidden = true;
-  el('detail').hidden = false;
+  detail.hidden = false;
   messages.replaceChildren();
+  detail.scrollTop = 0;
   text('story-title', story.title);
   text('story-meta', story.site);
   text('story-status', '');
@@ -406,7 +412,7 @@ function openStory(story) {
   question.value = drafts.get(story.id) ?? '';
   updateRows();
   updateConversation(view, 'open_hn_story');
-  if (window.matchMedia('(max-width: 640px)').matches) el('detail').scrollIntoView({ block: 'start' });
+  if (window.matchMedia('(max-width: 640px)').matches) detail.focus({ preventScroll: true });
 }
 
 function sendQuestion() {
@@ -425,8 +431,10 @@ dates.addEventListener('click', (event) => {
 });
 el('retry-issue').addEventListener('click', () => loadDate(selectedDate));
 el('back-to-stories').addEventListener('click', () => {
-  el('issue-pane').scrollIntoView({ block: 'start' });
-  storyList.querySelector('.story[aria-pressed="true"]')?.focus({ preventScroll: true });
+  const selected = storyList.querySelector('.story[aria-pressed="true"]');
+  closeStory();
+  updateRows();
+  selected?.focus();
 });
 el('retry-connection').addEventListener('click', () => {
   if (!view || view.pending) return;
