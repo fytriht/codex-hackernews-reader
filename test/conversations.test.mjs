@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { CodexClient, model, serviceTier } from '../src/codex.mjs';
+import { ReaderConversations } from '../src/conversations.mjs';
+import { ReaderStore, defaultPrompt } from '../src/store.mjs';
+
+const story = { id: 42, title: 'Example HN story', url: 'https://example.com/story', discussionUrl: 'https://news.ycombinator.com/item?id=42' };
+const requestId = 'd9b0a4d4-1408-4abe-94dd-b2ea92af5302';
+
+function setup(t) {
+  const store = new ReaderStore(':memory:');
+  t.after(() => store.db.close());
+  store.addIssue([story]);
+  return store;
+}
+
+test('read state is shared across dates and persistent, as are Prompt settings and the first-open reservation', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'hn-reader-test-'));
+  const file = join(directory, 'test.sqlite3');
+  const first = new ReaderStore(file);
+  const other = new ReaderStore(file);
+  t.after(() => { first.db.close(); other.db.close(); rmSync(directory, { recursive: true, force: true }); });
+  assert.equal(first.addIssue([story])[0].read, false);
+  assert.equal(first.prompt(), defaultPrompt);
+  assert.throws(() => first.savePrompt('只看 {帖子链接}'), /两个变量/);
+  first.savePrompt('看 {帖子链接}；讨论见 {评论链接}。');
+  const run = first.open(story.id, 'one');
+  assert.equal(run.prompt, `看 ${story.url}；讨论见 ${story.discussionUrl}。`);
+  assert.equal(other.open(story.id, 'two'), null);
+  assert.equal(other.addIssue([{ ...story, rank: 4 }])[0].read, true);
+  assert.equal(other.savePrompt(null), defaultPrompt);
+  assert.equal(first.latestRun(story.id).prompt, run.prompt);
+});
+
+test('a live summary yields deltas, then calibrates the final text and continues in the same thread', async (t) => {
+  const store = setup(t);
+  const started = [];
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const codex = {
+    newThread: async () => 'thread-42',
+    resume: async (id) => assert.equal(id, 'thread-42'),
+    async run(id, run, onEvent) {
+      started.push([id, run.kind, run.prompt]);
+      onEvent('turn/started', { turn: { id: `turn-${run.kind}` } });
+      onEvent('item/agentMessage/delta', { itemId: 'message', delta: '部分输出' });
+      await gate;
+      return { id: `turn-${run.kind}`, status: 'completed', items: [{ id: 'message', type: 'agentMessage', text: '最终文本' }] };
+    },
+  };
+  const reader = new ReaderConversations(store, codex);
+  reader.open(story.id);
+  reader.open(story.id);
+  await new Promise(setImmediate);
+  const partial = reader.read(story.id, 0);
+  assert.deepEqual(partial.events.map(({ kind, text }) => [kind, text]), [['delta', '部分输出']]);
+  assert.throws(() => reader.send(story.id, '问题', requestId), /请先完成/);
+  release();
+  await reader.tasks.get(story.id);
+  const final = reader.read(story.id, partial.cursor);
+  assert.deepEqual(final.events.map(({ kind, text }) => [kind, text]), [['final', '最终文本']]);
+  reader.send(story.id, '问题', requestId);
+  reader.send(story.id, '问题', requestId);
+  await reader.tasks.get(story.id);
+  assert.deepEqual(started.map(([id, kind]) => [id, kind]), [['thread-42', 'summary'], ['thread-42', 'followup']]);
+});
+
+test('an expired run restores a completed turn instead of generating another one', async (t) => {
+  const store = setup(t);
+  const run = store.open(story.id, 'stopped-process');
+  store.attachThread(run, 'thread-42');
+  store.bindTurn(run, 'summary-42');
+  store.db.prepare('UPDATE runs SET lease_until = 0').run();
+  const reader = new ReaderConversations(store, {
+    history: async () => [{ id: 'summary-42', status: 'completed', items: [{ id: 'answer', type: 'agentMessage', text: '已完成' }] }],
+  });
+  reader.read(story.id, 0);
+  await reader.tasks.get(story.id);
+  const restored = reader.read(story.id, 0);
+  assert.equal(restored.threadId, 'thread-42');
+  assert.equal(restored.turns[0].status, 'completed');
+  assert.equal(restored.events[0].text, '已完成');
+});
+
+test('interrupted summaries can retry, but a missing bound thread is never replaced', async (t) => {
+  const store = setup(t);
+  const run = store.open(story.id, 'stopped-process');
+  store.attachThread(run, 'missing-thread');
+  store.finish(run, 'interrupted');
+  const reader = new ReaderConversations(store, {
+    resume: async () => { throw new Error('Thread not found'); },
+  });
+  reader.retry(story.id, run.id, requestId);
+  await reader.tasks.get(story.id);
+  const result = reader.read(story.id);
+  assert.equal(result.threadId, 'missing-thread');
+  assert.equal(result.turns.at(-1).status, 'failed');
+  assert.match(result.error, /无法恢复/);
+});
+
+test('the model check rejects Terra when its Fast tier is absent', async () => {
+  const client = new CodexClient('.');
+  client.connect = async () => {};
+  client.request = async () => ({ data: [{ model, serviceTiers: [] }] });
+  await assert.rejects(client.checkModel(), /Terra Fast/);
+  client.request = async () => ({ data: [{ model, serviceTiers: [{ id: serviceTier }] }] });
+  await client.checkModel();
+});

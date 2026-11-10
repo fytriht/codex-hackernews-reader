@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { loadIssue, parseArchive } from '../src/hn.mjs';
+import { displayRange, recentDates, utcDate } from '../src/dates.mjs';
+
+const latest = '2026-11-01';
+const previous = '2026-10-31';
+const stories = [{ id: 42 }];
+
+test('a partial list for today is enough to display today', async () => {
+  const issue = await loadIssue(undefined, { latest, loadDay: async (date) => {
+    assert.equal(date, latest);
+    return stories;
+  } });
+  assert.equal(issue.date, latest);
+  assert.deepEqual(issue.stories, stories);
+});
+
+test('confirmed absence for today falls back by one calendar day', async () => {
+  const visited = [];
+  const issue = await loadIssue(undefined, { latest, loadDay: async (date) => {
+    visited.push(date);
+    return date === previous ? stories : [];
+  } });
+  assert.deepEqual(visited, [latest, previous]);
+  assert.equal(issue.requestedDate, latest);
+  assert.equal(issue.date, previous);
+  assert.match(issue.source, /day=2026-10-31$/);
+});
+
+test('a failed request and a selected historical date do not trigger fallback', async () => {
+  const visited = [];
+  const error = new Error('network error');
+  await assert.rejects(loadIssue(undefined, { latest, loadDay: async (date) => {
+    visited.push(date);
+    throw error;
+  } }), error);
+  const empty = await loadIssue(previous, { latest, loadDay: async (date) => {
+    visited.push(date);
+    return [];
+  } });
+  assert.deepEqual(visited, [latest, previous]);
+  assert.equal(empty.date, previous);
+});
+
+test('the archive parser distinguishes confirmed absence from an unexpected page', () => {
+  assert.deepEqual(parseArchive("We don't have that data yet."), []);
+  assert.throws(() => parseArchive('<html><body>Request blocked</body></html>'), /unrecognized page/);
+});
+
+test('the archive keeps the HN order and limits the issue to ten posts', () => {
+  const rows = Array.from({ length: 11 }, (_, index) => `
+    <tr class="athing" id="${101 + index}">
+      <td><span class="rank">${index + 1}.</span></td>
+      <td><span class="titleline"><a href="item?id=${101 + index}">Story ${index + 1}</a></span></td>
+    </tr>
+    <tr><td class="subline"><a href="item?id=${101 + index}">3 comments</a></td></tr>`);
+  const result = parseArchive(`<table>${rows.join('')}</table>`);
+  assert.deepEqual(result.map(({ id }) => id), [101, 102, 103, 104, 105, 106, 107, 108, 109, 110]);
+  assert.equal(result[0].comments, 3);
+});
+
+test('the UTC archive day rolls over at 08:00 in UTC+8', () => {
+  assert.equal(utcDate(new Date('2026-11-10T07:59:00+08:00')), '2026-11-09');
+  assert.equal(utcDate(new Date('2026-11-10T08:00:00+08:00')), '2026-11-10');
+  assert.deepEqual(recentDates('2026-11-02'), [
+    '2026-11-02', '2026-11-01', '2026-10-31', '2026-10-30', '2026-10-29', '2026-10-28', '2026-10-27',
+  ]);
+  assert.equal(displayRange('2026-12-31'), '12/31 08:00 – 01/01 08:00（UTC+8）');
+});

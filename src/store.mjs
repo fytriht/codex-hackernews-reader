@@ -1,0 +1,188 @@
+import { randomUUID } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+export const defaultPrompt = '请阅读 {帖子链接} 和 {评论链接}，用简体中文总结原文与 HN 讨论。区分原文结论和评论者观点，附上关键来源链接，并说明哪些来源无法读取。';
+export const promptVariables = ['{帖子链接}', '{评论链接}'];
+
+const leaseMs = 30_000;
+
+export class ReaderStore {
+  constructor(file) {
+    if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    this.db = new DatabaseSync(file);
+    this.db.exec(`
+      PRAGMA busy_timeout = 5000;
+      PRAGMA journal_mode = WAL;
+      CREATE TABLE IF NOT EXISTS stories (
+        id INTEGER PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL, discussion_url TEXT NOT NULL,
+        read_at INTEGER, thread_id TEXT UNIQUE, thread_error TEXT
+      );
+      CREATE TABLE IF NOT EXISTS runs (
+        id TEXT PRIMARY KEY, story_id INTEGER NOT NULL REFERENCES stories(id),
+        kind TEXT NOT NULL, prompt TEXT NOT NULL, status TEXT NOT NULL,
+        owner TEXT, lease_until INTEGER, turn_id TEXT, error TEXT
+      );
+      CREATE INDEX IF NOT EXISTS runs_by_story ON runs(story_id);
+      CREATE UNIQUE INDEX IF NOT EXISTS one_active_run ON runs(story_id) WHERE status = 'running';
+      CREATE TABLE IF NOT EXISTS events (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES runs(id),
+        item_id TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS events_by_run ON events(run_id, item_id);
+      CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    `);
+  }
+
+  transaction(fn) {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = fn();
+      this.db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  addIssue(stories) {
+    const upsert = this.db.prepare(`INSERT INTO stories (id, title, url, discussion_url) VALUES (?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET title = excluded.title, url = excluded.url, discussion_url = excluded.discussion_url
+      RETURNING read_at`);
+    return this.transaction(() => stories.map((story) => ({
+      ...story, read: upsert.get(story.id, story.title, story.url, story.discussionUrl).read_at !== null,
+    })));
+  }
+
+  story(id) {
+    const row = this.db.prepare('SELECT * FROM stories WHERE id = ?').get(id);
+    if (!row) throw new Error('该帖子已不在当前列表，请刷新榜单。');
+    return row;
+  }
+
+  prompt() {
+    return this.db.prepare("SELECT value FROM settings WHERE key = 'summary_prompt'").get()?.value ?? defaultPrompt;
+  }
+
+  savePrompt(value) {
+    const prompt = value ?? defaultPrompt;
+    if (!promptVariables.every((variable) => prompt.includes(variable))) {
+      throw new Error('请保留 {帖子链接} 和 {评论链接} 两个变量。');
+    }
+    this.db.prepare("INSERT INTO settings VALUES ('summary_prompt', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(prompt);
+    return prompt;
+  }
+
+  latestRun(id) {
+    return this.db.prepare('SELECT * FROM runs WHERE story_id = ? ORDER BY rowid DESC LIMIT 1').get(id);
+  }
+
+  runs(id) {
+    return this.db.prepare('SELECT * FROM runs WHERE story_id = ? ORDER BY rowid').all(id);
+  }
+
+  insertRun(id, kind, prompt, owner, requestId = randomUUID()) {
+    this.db.prepare(`INSERT INTO runs (id, story_id, kind, prompt, status, owner, lease_until)
+      VALUES (?, ?, ?, ?, 'running', ?, ?)`).run(requestId, id, kind, prompt, owner, Date.now() + leaseMs);
+    return this.latestRun(id);
+  }
+
+  open(id, owner) {
+    return this.transaction(() => {
+      const story = this.story(id);
+      this.db.prepare('UPDATE stories SET read_at = COALESCE(read_at, ?) WHERE id = ?').run(Date.now(), id);
+      if (this.latestRun(id)) return null;
+      const prompt = this.prompt().replace(/\{帖子链接\}|\{评论链接\}/g, (variable) => (
+        variable === promptVariables[0] ? story.url : story.discussion_url
+      ));
+      return this.insertRun(id, 'summary', prompt, owner);
+    });
+  }
+
+  followUp(id, prompt, owner, requestId) {
+    return this.transaction(() => {
+      const previous = this.db.prepare('SELECT story_id FROM runs WHERE id = ?').get(requestId);
+      if (previous?.story_id === id) return null;
+      const story = this.story(id);
+      if (story.thread_error) throw new Error(story.thread_error);
+      if (this.latestRun(id)?.status !== 'completed') throw new Error('请先完成当前回复。');
+      return this.insertRun(id, 'followup', prompt, owner, requestId);
+    });
+  }
+
+  retry(id, failedId, owner, requestId) {
+    return this.transaction(() => {
+      if (this.db.prepare('SELECT id FROM runs WHERE id = ? AND story_id = ?').get(requestId, id)) return null;
+      const failed = this.latestRun(id);
+      if (failed?.id !== failedId || !['failed', 'interrupted'].includes(failed.status)) {
+        throw new Error('该回复的状态已更新，请重新查看。');
+      }
+      return this.insertRun(id, failed.kind, failed.prompt, owner, requestId);
+    });
+  }
+
+  attachThread(run, threadId) {
+    return this.transaction(() => {
+      if (!this.owns(run)) throw new Error('该回复正在恢复，请重新查看。');
+      const result = this.db.prepare('UPDATE stories SET thread_id = ? WHERE id = ? AND thread_id IS NULL').run(threadId, run.story_id);
+      if (!result.changes) throw new Error('该帖子已绑定会话。');
+    });
+  }
+
+  setThreadError(id, message) {
+    this.db.prepare('UPDATE stories SET thread_error = ? WHERE id = ?').run(message, id);
+  }
+
+  owns(run) {
+    return Boolean(this.db.prepare("SELECT 1 FROM runs WHERE id = ? AND owner = ? AND status = 'running'").get(run.id, run.owner));
+  }
+
+  renew(run) {
+    this.db.prepare("UPDATE runs SET lease_until = ? WHERE id = ? AND owner = ? AND status = 'running'")
+      .run(Date.now() + leaseMs, run.id, run.owner);
+  }
+
+  claimExpired(id, owner) {
+    return this.db.prepare(`UPDATE runs SET owner = ?, lease_until = ?
+      WHERE story_id = ? AND status = 'running' AND lease_until < ? RETURNING *`)
+      .get(owner, Date.now() + leaseMs, id, Date.now());
+  }
+
+  bindTurn(run, turnId) {
+    this.db.prepare('UPDATE runs SET turn_id = ? WHERE id = ? AND owner = ?').run(turnId, run.id, run.owner);
+  }
+
+  record(runId, itemId, kind, text) {
+    if (!text && kind === 'delta') return;
+    if (kind === 'delta') {
+      this.db.prepare("INSERT INTO events (run_id, item_id, kind, text) VALUES (?, ?, 'delta', ?)").run(runId, itemId, text);
+      return;
+    }
+    this.transaction(() => {
+      const final = this.db.prepare("SELECT text FROM events WHERE run_id = ? AND item_id = ? AND kind = 'final'").get(runId, itemId);
+      if (final?.text === text) return;
+      this.db.prepare('DELETE FROM events WHERE run_id = ? AND item_id = ?').run(runId, itemId);
+      this.db.prepare('INSERT INTO events (run_id, item_id, kind, text) VALUES (?, ?, ?, ?)').run(runId, itemId, kind, text);
+    });
+  }
+
+  clearOutput(runId) {
+    const items = this.db.prepare('SELECT DISTINCT item_id FROM events WHERE run_id = ?').all(runId);
+    for (const { item_id } of items) this.record(runId, item_id, 'remove', '');
+  }
+
+  finish(run, status, error = null) {
+    this.db.prepare("UPDATE runs SET status = ?, error = ?, owner = NULL, lease_until = NULL WHERE id = ? AND owner = ? AND status = 'running'")
+      .run(status, error, run.id, run.owner);
+  }
+
+  conversation(id, after = 0) {
+    const story = this.story(id);
+    const turns = this.db.prepare('SELECT id, kind, prompt, status, error FROM runs WHERE story_id = ? ORDER BY rowid').all(id);
+    const events = this.db.prepare(`SELECT seq, run_id AS runId, item_id AS itemId, events.kind, text FROM events
+      JOIN runs ON events.run_id = runs.id WHERE runs.story_id = ? AND seq > ? ORDER BY seq`).all(id, after);
+    return { threadId: story.thread_id, error: story.thread_error, turns, events, cursor: events.at(-1)?.seq ?? after };
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "hn-reader": {
+      "command": "/bin/sh",
+      "args": ["./launch.sh"],
+      "cwd": ".",
+      "env_vars": ["PATH", "CODEX_MCP_NODE_PATH", "CODEX_ELECTRON_RESOURCES_PATH", "CODEX_CLI_PATH", "CODEX_APP_RUNTIME_CLI_PATH", "HN_CODEX_BIN", "HN_DATA_DIR", "XDG_DATA_HOME"],
+      "tool_timeout_sec": 180
+    }
+  }
+}

@@ -1,0 +1,90 @@
+:root {
+  color-scheme: light dark;
+  --background: light-dark(#fff, #1f201e);
+  --surface: light-dark(#f7f6f2, #252622);
+  --text: light-dark(#222420, #efefeb);
+  --muted: light-dark(#5f655c, #afb1a8);
+  --line: light-dark(#e7e8e2, #3b3d37);
+  --selected: light-dark(#f9ede2, #3d2f24);
+  --accent: light-dark(#a94616, #f5ab77);
+  --action: light-dark(#262822, #efefeb);
+  --action-text: light-dark(#fff, #222420);
+  font: 14px/1.55 system-ui, sans-serif;
+  background: var(--background);
+  color: var(--text);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+* { box-sizing: border-box; }
+body, h1, h2, h3, p { margin: 0; }
+[hidden] { display: none !important; }
+button, textarea { color: inherit; font: inherit; }
+button { min-height: 32px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); cursor: pointer; }
+button:disabled { cursor: default; opacity: .45; }
+button:not(:disabled):hover { border-color: var(--muted); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+a { color: var(--accent); text-underline-offset: 3px; }
+.reader { min-height: 100dvh; display: flex; flex-direction: column; }
+.reader-header { padding: 19px 24px 13px; border-bottom: 1px solid var(--line); }
+.header-line, .detail-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.eyebrow { color: var(--accent); font-size: 11px; font-weight: 650; letter-spacing: .13em; }
+h1 { font-size: 24px; font-weight: 640; letter-spacing: -.04em; }
+.dates { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.date-tab { display: inline-flex; align-items: center; gap: 7px; padding: 5px 9px; background: transparent; white-space: nowrap; font-size: 13px; }
+.date-tab[aria-pressed="true"] { background: var(--selected); border-color: transparent; }
+.date-tab[aria-pressed="true"] .date-label { font-weight: 650; }
+.date-status, .muted, .notice { color: var(--muted); font-size: 12px; }
+.settings { max-width: 660px; margin-top: 12px; padding: 12px 0 0; border-top: 1px solid var(--line); }
+.settings label, .ask label { font-size: 13px; font-weight: 640; }
+.notice { margin: 0 10px 8px; }
+.issue-state { padding: 10px; color: var(--muted); }
+.issue-state button { margin-top: 7px; }
+.workspace { display: grid; flex: 1; grid-template-columns: minmax(205px, 34%) minmax(0, 1fr); }
+.list-pane { min-width: 0; max-height: max(230px, calc(100dvh - 130px)); overflow-y: auto; padding: 14px 10px 65px; border-right: 1px solid var(--line); }
+.list-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px; padding: 0 10px 9px; font-size: 12px; }
+.list-heading h2 { margin: 0; font-size: 15px; }
+.stories { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
+.story { display: grid; grid-template-columns: 2ch minmax(0, 1fr) auto; align-items: start; gap: 8px; width: 100%; padding: 9px 10px; border-color: transparent; background: transparent; text-align: left; }
+.story:not(:disabled):hover { border-color: transparent; background: var(--surface); }
+.story[aria-pressed="true"], .story[aria-pressed="true"]:hover { background: var(--selected); }
+.rank { color: var(--accent); font-size: 12px; font-variant-numeric: tabular-nums; }
+.row-content { min-width: 0; display: grid; gap: 3px; }
+.row-title { font-weight: 510; line-height: 1.35; overflow-wrap: anywhere; }
+.story.unread .row-title { font-weight: 660; }
+.row-meta, .read-state { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.unread .read-state { color: var(--accent); }
+.welcome, .detail { min-width: 0; padding: 18px 24px 72px; }
+.welcome { align-content: center; justify-items: start; min-height: 240px; }
+.welcome .muted { margin-top: 6px; }
+.story-meta { color: var(--accent); font-size: 12px; overflow-wrap: anywhere; }
+.model { color: var(--muted); font-size: 12px; white-space: nowrap; }
+h2 { margin-top: 4px; font-size: 23px; line-height: 1.25; font-weight: 650; overflow-wrap: anywhere; }
+.story-links { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; font-size: 12px; }
+.messages { display: grid; gap: 15px; max-height: clamp(240px, 47dvh, 650px); overflow: auto; margin-top: 16px; padding: 0 3px 1px 0; }
+.messages:empty { display: none; }
+.turn { display: grid; justify-items: start; gap: 8px; min-width: 0; }
+.user-message { justify-self: end; max-width: 85%; padding: 6px 10px; border-radius: 9px; background: var(--surface); white-space: pre-wrap; overflow-wrap: anywhere; }
+.assistant-message { width: 100%; min-width: 0; }
+.message-label { color: var(--muted); font-size: 12px; font-weight: 650; }
+.reply-body { margin-top: 5px; line-height: 1.65; overflow-wrap: anywhere; }
+.reply-body + .reply-body { margin-top: 9px; }
+.reply-body.streaming { white-space: pre-wrap; }
+.reply-body :is(p, ul, ol, pre, blockquote, table) { margin: 0 0 8px; }
+.reply-body :is(h1, h2, h3, h4, h5, h6) { margin: 8px 0 3px; font-size: 15px; letter-spacing: normal; }
+.reply-body pre { overflow-x: auto; padding: 7px; background: var(--surface); }
+.reply-body ul, .reply-body ol { padding-left: 20px; }
+.turn-error { color: var(--accent); font-size: 12px; overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.conversation-state:not(:has(p:empty)) { margin-top: 10px; }
+.conversation-state:has(button:not([hidden])) { margin-top: 10px; }
+.ask { margin-top: 17px; padding-top: 12px; border-top: 1px solid var(--line); }
+.primary { background: var(--action); color: var(--action-text); border-color: var(--action); font-size: 13px; font-weight: 620; }
+textarea { display: block; width: 100%; margin: 4px 0; padding: 7px 8px; resize: vertical; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
+#send { margin-top: 4px; }
+@media (max-width: 640px) {
+  .reader-header, .welcome, .detail { padding-inline: 14px; }
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .list-pane { max-height: 260px; padding-bottom: 12px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .welcome { min-height: 170px; padding-bottom: 22px; }
+  .messages { max-height: 54dvh; }
+}
