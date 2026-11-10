@@ -46,14 +46,13 @@ test('read state is shared across dates and persistent, as are Prompt settings a
   assert.match(next.prompt, /^请阅读 .*，用简体中文总结/);
 });
 
-test('a live summary yields deltas, then calibrates the final text and continues in the same thread', async (t) => {
+test('opening a story twice starts one summary, which streams deltas and reconciles the final text', async (t) => {
   const store = setup(t);
   const started = [];
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
   const codex = {
     newThread: async () => 'thread-42',
-    resume: async (id) => assert.equal(id, 'thread-42'),
     release: async () => {},
     async run(id, run, onEvent) {
       started.push([id, run.kind, run.prompt]);
@@ -82,16 +81,12 @@ test('a live summary yields deltas, then calibrates the final text and continues
   assert.deepEqual(partial.progress.map(({ kind, text }) => [kind, text]), [
     ['note', '正在读取两处来源'], ['activity', 'Reading the web…'], ['note', '核对来源'],
   ]);
-  assert.throws(() => reader.send(story.id, '问题', requestId), /Wait for the current response/);
   release();
   await reader.tasks.get(story.id);
   const final = reader.read(story.id, partial.cursor);
   assert.deepEqual(final.events.map(({ kind, text }) => [kind, text]), [['final', '最终文本']]);
   assert.deepEqual(final.progress.map(({ text }) => text), ['正在读取两处来源。', 'Web request finished', '核对来源']);
-  reader.send(story.id, '问题', requestId);
-  reader.send(story.id, '问题', requestId);
-  await reader.tasks.get(story.id);
-  assert.deepEqual(started.map(([id, kind]) => [id, kind]), [['thread-42', 'summary'], ['thread-42', 'followup']]);
+  assert.deepEqual(started.map(([id, kind]) => [id, kind]), [['thread-42', 'summary']]);
 });
 
 test('an expired run restores a completed turn instead of generating another one', async (t) => {

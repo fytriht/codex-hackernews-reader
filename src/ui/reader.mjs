@@ -3,7 +3,7 @@ import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { displayDate, displayRange, moveDate, recentDates, utcDate } from '../dates.mjs';
 
-const app = new App({ name: 'Hacker News Reader', version: '0.2.11' });
+const app = new App({ name: 'Hacker News Reader', version: '0.2.14' });
 const el = (id) => document.getElementById(id);
 const listPane = el('issue-pane');
 const detail = el('detail');
@@ -12,7 +12,9 @@ const archiveList = el('archive-issues');
 const archiveEditions = new Map();
 const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'UTC' });
 const messages = el('messages');
-const question = el('question');
+const activityPanel = el('summary-activity');
+const summaryActivity = { panel: activityPanel, list: activityPanel.querySelector('.progress-list') };
+const storyTitle = el('story-title');
 const sessionButton = el('open-session');
 const readButton = el('mark-read-state');
 const issues = new Map();
@@ -20,8 +22,6 @@ const issueErrors = new Set();
 const issueRequests = new Map();
 const readStates = new Map();
 let readRevision = 0;
-const drafts = new Map();
-const pendingQuestions = new Map();
 let today = utcDate();
 const feeds = {
   archive: { scrollTop: 0, detailOpen: false },
@@ -72,6 +72,10 @@ function updateDot(button, unread) {
   button.querySelector('.status-dot').classList.toggle('unread-dot', unread === true);
   if (unread === undefined) button.removeAttribute('aria-description');
   else button.setAttribute('aria-description', unread ? 'Unread' : 'Read');
+}
+
+function commentCount(count) {
+  return `${count} ${count === 1 ? 'comment' : 'comments'}`;
 }
 
 function liveKey(day = today) {
@@ -127,10 +131,9 @@ function renderStories(storyList, issue, date) {
     }
     rows.delete(story.id);
     row.story = story;
-    const commentCount = `${story.comments} ${story.comments === 1 ? 'comment' : 'comments'}`;
     row.querySelector('.rank').textContent = story.rank;
     row.querySelector('.row-title').textContent = story.title;
-    row.querySelector('.row-meta').textContent = `${story.site} · ${commentCount}`;
+    row.querySelector('.row-meta').textContent = `${story.site} · ${commentCount(story.comments)}`;
     if (storyList.children[index] !== row) storyList.insertBefore(row, storyList.children[index] ?? null);
   }
   for (const row of rows.values()) row.remove();
@@ -162,9 +165,9 @@ function renderIssueBody(body, issue, error, fallback) {
   body.range.hidden = !displayed;
   if (displayed) setText(body.range, displayRange(displayed.date) + (body.date ? '' : ' · Updates every minute'));
   body.status.hidden = !error && Boolean(displayed?.stories.length);
-  setText(body.message, error ? 'Could not load the HN issue. Try again.'
+  setText(body.message, error ? 'Could not load the Hacker News issue. Try again.'
     : fallback ? 'The live issue is not available yet.'
-      : issue ? 'No stories for this issue.' : 'Loading the HN issue…');
+      : issue ? 'No stories for this issue.' : 'Loading the Hacker News issue…');
   body.action.hidden = !error && !fallback;
   if (!body.action.hidden) setText(body.action, error ? 'Retry' : `Open ${displayDate(fallback)} in Archive`);
   if (body.displayed !== displayed) {
@@ -270,7 +273,7 @@ function updateRows() {
 }
 
 function renderReadButton(current) {
-  text('mark-read-state', current.opened && !isRead(current.story.id) ? 'Mark as read' : 'Mark as unread');
+  setText(readButton, current.opened && !isRead(current.story.id) ? 'Mark as read' : 'Mark as unread');
   readButton.disabled = !current.opened || Boolean(current.readPending);
 }
 
@@ -278,14 +281,13 @@ async function changeRead(current, read) {
   if (!current.opened || current.readPending || isRead(current.story.id) === read) return;
   current.readPending = true;
   renderReadButton(current);
-  text('story-status', '');
+  text('read-status', '');
   try {
     const result = await call('set_hn_story_read', { storyId: current.story.id, read });
     rememberRead(current.story.id, result.read);
     renderFeeds();
-    if (current === view) text('story-status', read ? '' : 'Marked as unread.');
   } catch (error) {
-    if (current === view) text('story-status', error.message);
+    if (current === view) text('read-status', error.message);
   } finally {
     current.readPending = false;
     if (current === view) renderReadButton(current);
@@ -296,6 +298,7 @@ function showStory(current) {
   clearTimeout(pollTimer);
   if (view) view.messageNodes = [...messages.childNodes];
   messages.replaceChildren(...(current?.messageNodes ?? []));
+  activityPanel.open = false;
   view = current;
   el('workspace').toggleAttribute('data-detail-open', feeds[feed].detailOpen && Boolean(current));
   el('welcome').hidden = Boolean(current);
@@ -304,13 +307,13 @@ function showStory(current) {
 
   current.messageNodes = undefined;
   const { story } = current;
-  text('story-title', story.title);
-  text('story-meta', story.site);
-  text('story-status', '');
+  setText(storyTitle, story.title);
+  text('story-meta', `${story.site} · ${commentCount(story.comments)}`);
+  text('read-status', '');
+  text('session-status', '');
   el('original').href = story.url;
   el('original').hidden = story.url === story.discussionUrl;
   el('discussion').href = story.discussionUrl;
-  question.value = drafts.get(story.id) ?? '';
   renderConversation(current);
   detail.scrollTop = current.scrollTop ?? 0;
   schedulePoll(current, current.opened);
@@ -393,30 +396,46 @@ function renderConversation(current) {
     renderMessages(current);
   }
   const latest = current.turns.at(-1);
+  const rendered = current.rendered.get(latest?.id);
   const running = latest?.status === 'running';
-  const status = current.connectionError || current.error || (current.pending || current.checking ? 'Connecting to session…' : '');
-  text('conversation-status', status);
-  el('retry-turn').hidden = current.pending || current.openingSession || !['failed', 'interrupted'].includes(latest?.status);
-  el('retry-connection').hidden = !current.connectionError && !current.error;
-  question.disabled = current.pending || current.checking || current.openingSession || Boolean(current.error || current.connectionError) || latest?.status !== 'completed';
-  el('send').disabled = question.disabled || !question.value.trim();
+  const summary = current.turns.findLast(({ kind }) => kind === 'summary');
+  const entries = current.progress?.filter(({ runId }) => runId === summary?.id) ?? [];
+  renderProgress(summaryActivity, entries, summary?.status === 'running');
+  const error = current.connectionError || (!isFailed(latest) && current.error) || '';
+  text('conversation-status', error);
+  el('conversation-notice').hidden = !error;
+  el('retry-connection').disabled = Boolean(current.pending);
+  if (rendered) rendered.retry.disabled = Boolean(current.pending || current.openingSession || current.connectionError);
+
+  const status = el('summary-status');
+  const hasAnswer = rendered && !rendered.reply.hidden;
+  let stage = '';
+  if (!error) {
+    if (current.pending) stage = current.opened ? 'Loading summary…' : 'Opening story…';
+    else if (running) {
+      if (latest.kind !== 'summary') stage = 'Writing a reply…';
+      else stage = hasAnswer ? 'Writing the summary…' : 'Reading sources…';
+    } else if (current.checking && !hasAnswer) stage = 'Loading saved summary…';
+  }
+  setText(status, stage || (!error && !hasAnswer && latest?.status === 'completed' ? 'No response was returned.' : ''));
+  status.toggleAttribute('data-working', Boolean(stage));
   sessionButton.disabled = !current.threadId || current.pending || running || current.openingSession;
-  sessionButton.title = running ? 'Available after Codex finishes this reply.' : '';
+  sessionButton.title = running ? 'Available after Codex finishes.' : '';
   renderReadButton(current);
 }
 
-function renderProgress(activity, entries, awaitingAnswer) {
-  if (!awaitingAnswer && !activity.autoCollapsed) {
-    activity.panel.open = false;
-    activity.autoCollapsed = true;
-  }
-  activity.panel.hidden = !awaitingAnswer && !entries.length;
-  const label = awaitingAnswer ? 'Thinking…' : 'Activity';
-  if (activity.label.textContent !== label) activity.label.textContent = label;
+function isFailed(turn) {
+  return turn?.status === 'failed' || turn?.status === 'interrupted';
+}
+
+function renderProgress(activity, entries, running) {
+  if (!entries.length || (activity.running && !running)) activity.panel.open = false;
+  activity.running = running;
+  activity.panel.hidden = !entries.length;
   const key = JSON.stringify(entries);
   if (key === activity.key) return;
   activity.key = key;
-  activity.list.replaceChildren(...entries.map(({ kind, text }) => node('li', `progress-${kind}`, text)));
+  activity.list.replaceChildren(...entries.map(({ text }) => node('li', '', text)));
 }
 
 function renderMessages(current) {
@@ -430,26 +449,42 @@ function renderMessages(current) {
     if (!progress.has(entry.runId)) progress.set(entry.runId, []);
     progress.get(entry.runId).push(entry);
   }
-  for (const turn of current.turns) {
+  const latest = current.turns.at(-1);
+  // A retry supersedes its failed attempt in the reading view.
+  const turns = current.turns.filter((turn) => turn === latest || !isFailed(turn));
+  for (const turn of turns) {
     let rendered = current.rendered.get(turn.id);
     if (!rendered) {
       const section = node('section', 'turn');
+      const summary = turn.kind === 'summary';
       const reply = node('div', 'assistant-message');
-      const error = node('p', 'turn-error');
-      const panel = node('details', 'turn-progress');
-      const label = node('summary', 'progress-label');
-      const list = node('ul', 'progress-list');
-      panel.open = turn.status === 'running';
-      panel.append(label, list);
-      reply.append(node('p', 'message-label', turn.kind === 'summary' ? 'Codex summary' : 'Codex'));
-      section.append(node('p', 'user-message', turn.prompt), panel, reply, error);
+      const notice = node('div', 'notice');
+      const error = node('p', '');
+      error.setAttribute('role', 'status');
+      const retry = node('button', '', summary ? 'Retry summary' : 'Retry reply');
+      retry.type = 'button';
+      retry.addEventListener('click', () => {
+        if (current !== view || current.pending || current.turns.at(-1)?.id !== turn.id) return;
+        updateConversation(current, 'retry_hn_turn', { failedId: turn.id, requestId: crypto.randomUUID() });
+      });
+      notice.append(error, retry);
+      let activity;
+      if (!summary) {
+        const panel = node('details', 'turn-activity');
+        const list = node('ul', 'progress-list');
+        panel.append(node('summary', '', 'Activity'), list);
+        section.classList.add('followup');
+        section.append(node('h3', 'followup-heading', turn.prompt), panel);
+        activity = { panel, list };
+      }
+      section.append(notice, reply);
       messages.append(section);
-      rendered = { section, reply, error, parts: new Map(), activity: { panel, label, list } };
+      rendered = { section, reply, notice, error, retry, parts: new Map(), activity };
       current.rendered.set(turn.id, rendered);
     }
     const parts = outputs.get(turn.id);
     const hasAnswer = [...(parts?.values() ?? [])].some((value) => value.trim());
-    renderProgress(rendered.activity, progress.get(turn.id) ?? [], turn.status === 'running' && !hasAnswer);
+    if (rendered.activity) renderProgress(rendered.activity, progress.get(turn.id) ?? [], turn.status === 'running');
     rendered.reply.hidden = !hasAnswer;
     for (const [key, part] of rendered.parts) {
       if (parts?.has(key)) continue;
@@ -468,10 +503,10 @@ function renderMessages(current) {
         part.markdown = markdown;
       }
     }
-    rendered.error.hidden = !['failed', 'interrupted'].includes(turn.status);
-    if (!rendered.error.hidden) rendered.error.textContent = turn.error || 'This response was interrupted.';
+    rendered.notice.hidden = !isFailed(turn);
+    if (!rendered.notice.hidden) setText(rendered.error, turn.error || 'This response was interrupted.');
   }
-  const turnIds = new Set(current.turns.map(({ id }) => id));
+  const turnIds = new Set(turns.map(({ id }) => id));
   for (const [id, rendered] of current.rendered) {
     if (turnIds.has(id)) continue;
     rendered.section.remove();
@@ -513,12 +548,6 @@ async function updateConversation(current, tool, args = {}) {
   renderConversation(current);
   try {
     const result = await call(tool, { storyId: current.story.id, ...args });
-    const sent = pendingQuestions.get(current.story.id);
-    if (sent && result.turns.some(({ id }) => id === sent.id)) {
-      pendingQuestions.delete(current.story.id);
-      if (drafts.get(current.story.id)?.trim() === sent.text) drafts.delete(current.story.id);
-      if (current === view && question.value.trim() === sent.text) question.value = '';
-    }
     if (tool === 'open_hn_story' && !current.opened) {
       current.opened = true;
       rememberRead(current.story.id, true);
@@ -544,7 +573,7 @@ function openStory(story, date) {
     renderFeeds();
     if (narrow.matches) {
       detail.scrollTop = view.scrollTop ?? 0;
-      detail.focus({ preventScroll: true });
+      (detail.scrollTop ? detail : storyTitle).focus({ preventScroll: true });
     }
     changeRead(view, true);
     return;
@@ -553,17 +582,7 @@ function openStory(story, date) {
   showStory(state.current);
   renderFeeds();
   updateConversation(view, 'open_hn_story');
-  if (narrow.matches) detail.focus({ preventScroll: true });
-}
-
-function sendQuestion() {
-  const value = question.value.trim();
-  if (!view || !value || el('send').disabled) return;
-  drafts.set(view.story.id, value);
-  const pending = pendingQuestions.get(view.story.id);
-  const requestId = pending?.text === value ? pending.id : crypto.randomUUID();
-  pendingQuestions.set(view.story.id, { id: requestId, text: value });
-  updateConversation(view, 'send_hn_followup', { requestId, text: value });
+  if (narrow.matches) storyTitle.focus({ preventScroll: true });
 }
 
 el('show-archive').addEventListener('click', () => showFeed('archive'));
@@ -584,36 +603,21 @@ el('retry-connection').addEventListener('click', () => {
   if (view.opened) updateConversation(view, 'get_hn_conversation', { refresh: true });
   else updateConversation(view, 'open_hn_story');
 });
-el('retry-turn').addEventListener('click', () => {
-  if (view && !view.pending) updateConversation(view, 'retry_hn_turn', { failedId: view.turns.at(-1).id, requestId: crypto.randomUUID() });
-});
-el('send').addEventListener('click', sendQuestion);
 readButton.addEventListener('click', () => { if (view) changeRead(view, !isRead(view.story.id)); });
 sessionButton.addEventListener('click', async () => {
   const current = view;
   if (!current?.threadId || sessionButton.disabled) return;
   current.openingSession = true;
   renderConversation(current);
-  text('story-status', 'Opening Codex session…');
+  text('session-status', 'Opening Codex session…');
   try {
     await call('open_hn_session', { storyId: current.story.id });
-    if (current === view) text('story-status', '');
+    if (current === view) text('session-status', '');
   } catch (error) {
-    if (current === view) text('story-status', error.message);
+    if (current === view) text('session-status', error.message);
   } finally {
     current.openingSession = false;
     renderConversation(current);
-  }
-});
-question.addEventListener('input', () => {
-  if (!view) return;
-  drafts.set(view.story.id, question.value);
-  el('send').disabled = question.disabled || !question.value.trim();
-});
-question.addEventListener('keydown', (event) => {
-  if (!event.isComposing && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-    event.preventDefault();
-    sendQuestion();
   }
 });
 

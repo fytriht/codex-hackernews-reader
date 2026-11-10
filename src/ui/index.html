@@ -39,33 +39,51 @@
         </section>
       </section>
       <section id="welcome" class="welcome">
-        <h2>Select a story</h2>
-        <p class="muted">Codex reads the article and its HN discussion the first time you open a story.</p>
+        <div class="welcome-inner">
+          <span class="welcome-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h4"/></svg>
+          </span>
+          <h2>Select a story</h2>
+          <p>Read a summary of the article and its Hacker News discussion.</p>
+        </div>
       </section>
       <article id="detail" class="detail" aria-labelledby="story-title" tabindex="0" hidden>
-        <button id="back-to-stories" class="back-to-stories" type="button">↑ Back to stories</button>
-        <div class="detail-top"><p id="story-meta" class="story-meta"></p><span class="model">GPT‑6.1 Terra · Medium · Fast</span></div>
-        <h2 id="story-title"></h2>
-        <div class="story-toolbar">
-          <div class="story-links">
-            <a id="original" target="_blank" rel="noopener noreferrer">Read article ↗</a>
-            <a id="discussion" target="_blank" rel="noopener noreferrer">HN discussion ↗</a>
-          </div>
-          <div class="actions">
-            <button id="mark-read-state" type="button" disabled>Mark as unread</button>
-            <button id="open-session" type="button" disabled>Open Codex session ↗</button>
-          </div>
+        <div class="detail-nav">
+          <button id="back-to-stories" class="back-to-stories" type="button"><span aria-hidden="true">←</span> Back to stories</button>
         </div>
-        <p id="story-status" class="muted" role="status"></p>
-        <div id="messages" class="messages" role="region" aria-label="Story conversation"></div>
-        <div class="actions conversation-state">
-          <p id="conversation-status" class="muted" role="status"></p>
-          <button id="retry-turn" type="button" hidden>Retry in this session</button>
-          <button id="retry-connection" type="button" hidden>Reload session</button>
-        </div>
-        <div class="ask" role="group" aria-label="Continue this story conversation">
-          <textarea id="question" aria-label="Follow-up question" rows="2" maxlength="8000" placeholder="What do commenters disagree on?" disabled></textarea>
-          <button id="send" class="primary" type="button" disabled>Send</button>
+        <div class="story-layout">
+          <header class="story-header">
+            <h2 id="story-title" tabindex="-1"></h2>
+            <p id="story-meta" class="story-meta"></p>
+          </header>
+          <aside class="story-actions" aria-label="Story actions">
+            <div class="session-action">
+              <button id="open-session" type="button" aria-describedby="summary-status" disabled>Open Codex session <span aria-hidden="true">↗</span></button>
+              <p id="session-status" class="inline-feedback" role="status"></p>
+            </div>
+            <div class="story-read">
+              <button id="mark-read-state" type="button" disabled>Mark as unread</button>
+              <p id="read-status" class="inline-feedback" role="status"></p>
+            </div>
+            <div class="story-links">
+              <a id="original" target="_blank" rel="noopener noreferrer">Original article <span aria-hidden="true">↗</span></a>
+              <a id="discussion" target="_blank" rel="noopener noreferrer">Hacker News discussion <span aria-hidden="true">↗</span></a>
+            </div>
+          </aside>
+          <section class="summary-content" aria-label="Story summary">
+            <div class="summary-toolbar">
+              <details id="summary-activity" class="turn-activity" hidden>
+                <summary>Activity</summary>
+                <ul class="progress-list"></ul>
+              </details>
+              <p id="summary-status" class="summary-status" role="status"></p>
+            </div>
+            <div id="conversation-notice" class="notice" hidden>
+              <p id="conversation-status" role="status"></p>
+              <button id="retry-connection" type="button">Reload summary</button>
+            </div>
+            <div id="messages" class="messages"></div>
+          </section>
         </div>
       </article>
     </div>

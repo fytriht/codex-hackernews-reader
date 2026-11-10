@@ -32,12 +32,6 @@ export class ReaderConversations {
     return this.snapshot(id);
   }
 
-  send(id, prompt, requestId) {
-    const run = this.store.followUp(id, prompt, this.owner, requestId);
-    if (run) this.work(run, () => this.generate(run));
-    return this.snapshot(id);
-  }
-
   retry(id, failedId, requestId) {
     const run = this.store.retry(id, failedId, this.owner, requestId);
     if (run) this.work(run, () => this.generate(run));

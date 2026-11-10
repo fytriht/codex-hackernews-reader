@@ -1,6 +1,6 @@
 {
   "name": "hn-reader-local",
-  "interface": { "displayName": "HN Reader Local" },
+  "interface": { "displayName": "Hacker News Reader Local" },
   "plugins": [
     {
       "name": "hn-reader",

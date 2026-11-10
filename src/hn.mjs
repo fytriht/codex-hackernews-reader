@@ -43,13 +43,13 @@ export function parseArchive(html) {
     });
   });
 
-  if (!stories.length) throw new Error('HN archive returned an unrecognized page');
+  if (!stories.length) throw new Error('The Hacker News archive returned an unrecognized page');
   return stories.slice(0, 10);
 }
 
 export async function loadIssue(date, { latest = utcDate(), loadDay } = {}) {
   const requestedDate = date ?? latest;
-  if (!isDate(requestedDate) || requestedDate > latest) throw new Error('Invalid HN issue date');
+  if (!isDate(requestedDate) || requestedDate > latest) throw new Error('Invalid Hacker News issue date');
 
   let displayedDate = requestedDate;
   let stories = await loadDay(displayedDate);
@@ -68,7 +68,7 @@ export async function fetchArchive(date) {
   });
   if (!response.ok || !/^text\/(?:html|plain)(?:;|$)/i.test(response.headers.get('content-type') ?? '')) {
     await response.body?.cancel();
-    throw new Error(`Unexpected HN response (${response.status})`);
+    throw new Error(`Unexpected Hacker News response (${response.status})`);
   }
   return parseArchive(await response.text());
 }

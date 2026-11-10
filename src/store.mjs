@@ -3,8 +3,9 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-export const defaultPrompt = '请阅读 {article_url} 和 {discussion_url}，用简体中文总结原文与 HN 讨论。区分原文结论和评论者观点，附上关键来源链接，并说明哪些来源无法读取。';
+export const defaultPrompt = '请阅读 {article_url} 和 {discussion_url}，用简体中文总结原文与 Hacker News 讨论。区分原文结论和评论者观点，附上关键来源链接，并说明哪些来源无法读取。提到 Hacker News 时使用全称。';
 const previousDefaults = new Set([
+  '请阅读 {article_url} 和 {discussion_url}，用简体中文总结原文与 HN 讨论。区分原文结论和评论者观点，附上关键来源链接，并说明哪些来源无法读取。',
   'Read {article_url} and {discussion_url}. Summarize the article and the HN discussion in Simplified Chinese. Distinguish the article’s conclusions from commenters’ opinions, link to key sources, and note which sources you could not read.',
   '请阅读 {帖子链接} 和 {评论链接}，用简体中文总结原文与 HN 讨论。区分原文结论和评论者观点，附上关键来源链接，并说明哪些来源无法读取。',
 ]);
@@ -115,17 +116,6 @@ export class ReaderStore {
         articleTokens.includes(variable) ? story.url : story.discussion_url
       ));
       return this.insertRun(id, 'summary', prompt, owner);
-    });
-  }
-
-  followUp(id, prompt, owner, requestId) {
-    return this.transaction(() => {
-      const previous = this.db.prepare('SELECT story_id FROM runs WHERE id = ?').get(requestId);
-      if (previous?.story_id === id) return null;
-      const story = this.story(id);
-      if (story.thread_error) throw new Error(story.thread_error);
-      if (this.latestRun(id)?.status !== 'completed') throw new Error('Wait for the current response to finish.');
-      return this.insertRun(id, 'followup', prompt, owner, requestId);
     });
   }
 

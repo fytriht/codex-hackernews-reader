@@ -5,14 +5,14 @@ import { join } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { CodexClient, modelLabel } from './codex.mjs';
+import { CodexClient } from './codex.mjs';
 import { ReaderConversations } from './conversations.mjs';
 import { isDate } from './dates.mjs';
 import { fetchArchive, loadIssue } from './hn.mjs';
 import { ReaderStore, defaultPrompt } from './store.mjs';
 
-const version = '0.2.11';
-const ui = 'ui://hn-reader/v2.11.html';
+const version = '0.2.14';
+const ui = 'ui://hn-reader/v2.14.html';
 const mimeType = 'text/html;profile=mcp-app';
 const icon = readFileSync(join(__dirname, '../assets/hn.svg')).toString('base64');
 const server = new McpServer({
@@ -66,6 +66,9 @@ server.registerResource('hn-reader-v2.7', 'ui://hn-reader/v2.7.html', { mimeType
 server.registerResource('hn-reader-v2.8', 'ui://hn-reader/v2.8.html', { mimeType }, readReader);
 server.registerResource('hn-reader-v2.9', 'ui://hn-reader/v2.9.html', { mimeType }, readReader);
 server.registerResource('hn-reader-v2.10', 'ui://hn-reader/v2.10.html', { mimeType }, readReader);
+server.registerResource('hn-reader-v2.11', 'ui://hn-reader/v2.11.html', { mimeType }, readReader);
+server.registerResource('hn-reader-v2.12', 'ui://hn-reader/v2.12.html', { mimeType }, readReader);
+server.registerResource('hn-reader-v2.13', 'ui://hn-reader/v2.13.html', { mimeType }, readReader);
 
 server.registerTool('open_hn_reader', {
   title: 'Hacker News Reader',
@@ -79,8 +82,8 @@ server.registerTool('open_hn_reader', {
 }, async () => dataResult({}, 'Opened Hacker News Reader.'));
 
 server.registerTool('list_hn_issue', {
-  title: 'Read HN daily issue',
-  description: 'Read the top 10 stories for a UTC date from HN Past. If the date is omitted, use today, or yesterday if today is not yet available.',
+  title: 'Read Hacker News daily issue',
+  description: 'Read the top 10 stories for a UTC date from the Hacker News archive. If the date is omitted, use today, or yesterday if today is not yet available.',
   inputSchema: { date: date.optional() },
   annotations: readOnly,
 }, async ({ date }) => {
@@ -89,8 +92,8 @@ server.registerTool('list_hn_issue', {
     issue.stories = store.addIssue(issue.stories);
     return dataResult(issue, JSON.stringify(issue));
   } catch (error) {
-    console.error(`[hn-reader] HN archive: ${error.message}`);
-    return { isError: true, content: [{ type: 'text', text: 'Could not load the HN issue. Try again.' }] };
+    console.error(`[hn-reader] Hacker News archive: ${error.message}`);
+    return { isError: true, content: [{ type: 'text', text: 'Could not load the Hacker News issue. Try again.' }] };
   }
 });
 
@@ -102,9 +105,6 @@ appTool('open_hn_session', 'Open Codex session', { storyId }, async ({ storyId }
   await conversations.openSession(storyId);
   return {};
 }, { readOnlyHint: true, openWorldHint: false });
-appTool('send_hn_followup', 'Continue story conversation', {
-  storyId, requestId, text: z.string().trim().min(1).max(8_000),
-}, ({ storyId, requestId, text }) => conversations.send(storyId, text, requestId), generate);
 appTool('retry_hn_turn', 'Retry in the same session', { storyId, requestId, failedId: requestId },
   ({ storyId, requestId, failedId }) => conversations.retry(storyId, failedId, requestId), generate);
 appTool('get_hn_conversation', 'Read conversation and updates', {
@@ -113,7 +113,7 @@ appTool('get_hn_conversation', 'Read conversation and updates', {
   if (refresh) conversations.refresh(storyId);
   return conversations.read(storyId, after);
 });
-appTool('get_hn_reader_settings', 'Read reader settings', {}, () => ({ prompt: store.prompt(), defaultPrompt, modelLabel }));
+appTool('get_hn_reader_settings', 'Read reader settings', {}, () => ({ prompt: store.prompt(), defaultPrompt }));
 appTool('set_hn_summary_prompt', 'Save summary prompt', { prompt: z.string().trim().min(1).max(6_000).nullable() },
   ({ prompt }) => ({ prompt: store.savePrompt(prompt) }), { readOnlyHint: false, destructiveHint: false });
 
