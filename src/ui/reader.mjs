@@ -3,7 +3,7 @@ import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { displayDate, displayRange, moveDate, recentDates, utcDate } from '../dates.mjs';
 
-const app = new App({ name: 'Hacker News Reader', version: '0.2.9' });
+const app = new App({ name: 'Hacker News Reader', version: '0.2.11' });
 const el = (id) => document.getElementById(id);
 const listPane = el('issue-pane');
 const detail = el('detail');
@@ -69,8 +69,9 @@ function statusDot() {
 }
 
 function updateDot(button, unread) {
-  button.querySelector('.status-dot').classList.toggle('unread-dot', unread);
-  button.setAttribute('aria-description', unread ? 'Unread' : 'Read');
+  button.querySelector('.status-dot').classList.toggle('unread-dot', unread === true);
+  if (unread === undefined) button.removeAttribute('aria-description');
+  else button.setAttribute('aria-description', unread ? 'Unread' : 'Read');
 }
 
 function liveKey(day = today) {
@@ -177,7 +178,8 @@ function addArchiveEdition(date) {
   const heading = node('h2', 'edition-heading');
   const toggle = node('button', 'edition-toggle');
   const label = node('span', 'edition-label');
-  const status = node('span', 'edition-status');
+  const status = node('span', '');
+  const indicator = node('span', 'edition-status');
   const chevron = node('span', 'edition-chevron');
   const container = node('div', '');
   toggle.type = 'button';
@@ -185,7 +187,8 @@ function addArchiveEdition(date) {
   toggle.setAttribute('aria-controls', container.id);
   chevron.setAttribute('aria-hidden', 'true');
   label.append(node('span', 'edition-date', displayDate(date)), node('span', 'muted', weekday.format(new Date(date))));
-  toggle.append(chevron, label, status);
+  indicator.append(status, statusDot());
+  toggle.append(chevron, label, indicator);
   heading.append(toggle);
   section.append(heading, container);
   const edition = { section, toggle, status, container, body: issueBody(container, date) };
@@ -219,13 +222,13 @@ function renderArchive() {
     edition.section.style.setProperty('--edition-index', index);
     const issue = issues.get(date);
     const error = issueErrors.has(date);
-    const unread = issue?.stories.filter((story) => !isRead(story.id)).length ?? 0;
+    const unread = issue?.stories.some((story) => !isRead(story.id));
     // Keep the issue being read open even when its last unread story was just opened.
-    const open = edition.manual ?? (unread > 0 || feeds.archive.current?.date === date);
+    const open = edition.manual ?? (unread || feeds.archive.current?.date === date);
     edition.toggle.setAttribute('aria-expanded', String(open));
     edition.container.hidden = !open;
-    setText(edition.status, error ? 'Unavailable' : !issue ? 'Loading…' : unread ? `${unread} unread` : '');
-    edition.status.toggleAttribute('data-unread', !error && unread > 0);
+    setText(edition.status, error ? 'Unavailable' : !issue ? 'Loading…' : '');
+    updateDot(edition.toggle, error ? undefined : unread);
     renderIssueBody(edition.body, issue, error);
   }
 }

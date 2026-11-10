@@ -71,14 +71,14 @@ h1 { font-size: 22px; font-weight: 650; line-height: 1.2; letter-spacing: -.035e
 .edition-label { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
 .edition-label .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .edition-date { flex: none; font-size: 13px; font-weight: 610; font-variant-numeric: tabular-nums; }
-.edition-status { color: var(--muted); font-size: 11px; white-space: nowrap; }
-.edition-status[data-unread] { color: var(--accent); font-weight: 570; }
+.edition-status { display: flex; align-items: center; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.edition-status .status-dot:not(.unread-dot) { display: none; }
 .edition-range { padding: 7px 16px 2px; font-size: 11px; font-variant-numeric: tabular-nums; }
 .today-issue .edition-range { padding-top: 12px; }
 .stories { display: grid; gap: 1px; margin: 0; padding: 4px 8px 9px; list-style: none; }
 .story { display: grid; grid-template-columns: 2ch minmax(0, 1fr) auto; align-items: start; gap: 7px; width: 100%; padding: 6px 8px; border-color: transparent; background: transparent; color: var(--list-text); font-size: 13px; text-align: left; }
 .story:not(:disabled):hover { border-color: transparent; background: var(--list-hover); }
-.story[aria-pressed="true"], .story[aria-pressed="true"]:hover { background: var(--list-selected); box-shadow: inset 2px 0 var(--accent); }
+.story[aria-pressed="true"], .story[aria-pressed="true"]:hover { background: var(--list-selected); }
 .rank { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .row-content { min-width: 0; display: grid; gap: 2px; }
 .row-title { font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
@@ -147,7 +147,7 @@ textarea { display: block; width: 100%; margin: 4px 0; padding: 7px 8px; resize:
   .list-pane { --edition-max-height: 44px; }
   .story, .feed-switch button { min-height: 44px; }
 }
-@container (height < 144px) {
+@container (height < 168px) {
   .edition-heading { position: static; }
   .edition :is(.edition-range, .issue-state, .issue-state button, .story) { scroll-margin-block: 0; }
 }

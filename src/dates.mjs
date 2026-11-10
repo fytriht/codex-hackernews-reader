@@ -13,7 +13,7 @@ export function isDate(date) {
 }
 
 export function recentDates(today) {
-  return Array.from({ length: 7 }, (_, days) => moveDate(today, -days));
+  return Array.from({ length: 8 }, (_, days) => moveDate(today, -days));
 }
 
 export function displayDate(date) {

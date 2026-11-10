@@ -17,9 +17,9 @@ codex plugin add hn-reader@hn-reader-local
 
 ## 榜单和会话
 
-- 榜单沿用 [HN Past](https://news.ycombinator.com/front) 的顺序，按 UTC 日期归档，并在界面显示 UTC+8 时间范围。默认进入 **Archive**，最近六期各自开合：有未读的榜单默认展开，展开后显示完整榜单；读完正在看的那期时，切到别期文章后才会自动收起，手动开合优先。
+- 榜单沿用 [HN Past](https://news.ycombinator.com/front) 的顺序，按 UTC 日期归档，并在界面显示 UTC+8 时间范围。默认进入 **Archive**，最近七期各自开合：有未读的榜单默认展开，展开后显示完整榜单；读完正在看的那期时，切到别期文章后才会自动收起，手动开合优先。
 - **Today · Live** 每分钟刷新，入口不显示未读数。当天榜单尚未发布时，可从 Today 跳到 Archive 的上一期；网络错误可重试。来回切换保留两边的选中文章和阅读位置。
-- 归档标题显示未读数，未读帖子显示圆点。打开帖子即记为已读，可以用 **Mark as unread** 恢复未读，状态跨榜单共享。首访创建持久 Codex 会话，右侧追问追加到同一个会话。在 macOS 上可用 **Open Codex session** 打开这条会话。总结和追问固定使用 GPT‑6.1 Terra，推理档位为 Medium，速度为 Fast。
+- 有未读帖子的日期和未读帖子都显示圆点。打开帖子即记为已读，可以用 **Mark as unread** 恢复未读，状态跨榜单共享。首访创建持久 Codex 会话，右侧追问追加到同一个会话。在 macOS 上可用 **Open Codex session** 打开这条会话。总结和追问固定使用 GPT‑6.1 Terra，推理档位为 Medium，速度为 Fast。
 - **Summary prompt** 默认用中文，可以编辑和恢复默认。模板需保留 `{article_url}` 与 `{discussion_url}`，原有模板的变量也可继续使用。修改应用于尚未生成总结的帖子。对话展示实际发送的 Prompt，回复在生成时就按 Markdown 排版。
 - 会话通过已登录的本机 `codex app-server` 运行。`HN_CODEX_BIN` 可指定运行时路径。已读、模板和会话映射存于 `~/.local/share/codex-hn-reader/reader.sqlite3`，可通过 `HN_DATA_DIR` 指定目录。旧版摘要缓存没有对应会话，v2 从新的阅读记录开始。
 
