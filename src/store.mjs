@@ -36,6 +36,11 @@ export class ReaderStore {
         item_id TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS events_by_run ON events(run_id, item_id);
+      CREATE TABLE IF NOT EXISTS run_progress (
+        seq INTEGER PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs(id),
+        item_id TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
+        UNIQUE(run_id, item_id)
+      );
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     `);
   }
@@ -183,6 +188,14 @@ export class ReaderStore {
   clearOutput(runId) {
     const items = this.db.prepare('SELECT DISTINCT item_id FROM events WHERE run_id = ?').all(runId);
     for (const { item_id } of items) this.record(runId, item_id, 'remove', '');
+    this.db.prepare('DELETE FROM run_progress WHERE run_id = ?').run(runId);
+  }
+
+  recordProgress(runId, itemId, kind, text, append = false) {
+    if (!text) return;
+    this.db.prepare(`INSERT INTO run_progress (run_id, item_id, kind, text) VALUES (?, ?, ?, ?)
+      ON CONFLICT(run_id, item_id) DO UPDATE SET text = CASE WHEN ? THEN run_progress.text || excluded.text ELSE excluded.text END`)
+      .run(runId, itemId, kind, text, Number(append));
   }
 
   finish(run, status, error = null) {
@@ -195,6 +208,8 @@ export class ReaderStore {
     const turns = this.db.prepare('SELECT id, kind, prompt, status, error FROM runs WHERE story_id = ? ORDER BY rowid').all(id);
     const events = this.db.prepare(`SELECT seq, run_id AS runId, item_id AS itemId, events.kind, text FROM events
       JOIN runs ON events.run_id = runs.id WHERE runs.story_id = ? AND seq > ? ORDER BY seq`).all(id, after);
-    return { threadId: story.thread_id, error: story.thread_error, turns, events, cursor: events.at(-1)?.seq ?? after };
+    const progress = this.db.prepare(`SELECT run_id AS runId, item_id AS itemId, run_progress.kind, text FROM run_progress
+      JOIN runs ON run_progress.run_id = runs.id WHERE runs.story_id = ? ORDER BY seq`).all(id);
+    return { threadId: story.thread_id, error: story.thread_error, turns, events, progress, cursor: events.at(-1)?.seq ?? after };
   }
 }

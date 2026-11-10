@@ -57,8 +57,18 @@ test('a live summary yields deltas, then calibrates the final text and continues
     async run(id, run, onEvent) {
       started.push([id, run.kind, run.prompt]);
       onEvent('turn/started', { turn: { id: `turn-${run.kind}` } });
+      const note = { id: 'note', type: 'agentMessage', phase: 'commentary' };
+      const web = { id: 'web', type: 'mcpToolCall', tool: 'search_service.web_run' };
+      onEvent('item/started', { item: note });
+      onEvent('item/agentMessage/delta', { itemId: note.id, delta: '正在读取' });
+      onEvent('item/agentMessage/delta', { itemId: note.id, delta: '两处来源' });
+      onEvent('item/started', { item: web });
+      onEvent('item/reasoning/textDelta', { itemId: 'reasoning', delta: 'raw reasoning' });
+      onEvent('item/reasoning/summaryTextDelta', { itemId: 'reasoning', summaryIndex: 0, delta: '核对来源' });
       onEvent('item/agentMessage/delta', { itemId: 'message', delta: '部分输出' });
       await gate;
+      onEvent('item/completed', { item: { ...note, text: '正在读取两处来源。' } });
+      onEvent('item/completed', { item: web });
       return { id: `turn-${run.kind}`, status: 'completed', items: [{ id: 'message', type: 'agentMessage', text: '最终文本' }] };
     },
   };
@@ -68,11 +78,15 @@ test('a live summary yields deltas, then calibrates the final text and continues
   await new Promise(setImmediate);
   const partial = reader.read(story.id, 0);
   assert.deepEqual(partial.events.map(({ kind, text }) => [kind, text]), [['delta', '部分输出']]);
+  assert.deepEqual(partial.progress.map(({ kind, text }) => [kind, text]), [
+    ['note', '正在读取两处来源'], ['activity', 'Reading the web…'], ['note', '核对来源'],
+  ]);
   assert.throws(() => reader.send(story.id, '问题', requestId), /Wait for the current response/);
   release();
   await reader.tasks.get(story.id);
   const final = reader.read(story.id, partial.cursor);
   assert.deepEqual(final.events.map(({ kind, text }) => [kind, text]), [['final', '最终文本']]);
+  assert.deepEqual(final.progress.map(({ text }) => text), ['正在读取两处来源。', 'Web request finished', '核对来源']);
   reader.send(story.id, '问题', requestId);
   reader.send(story.id, '问题', requestId);
   await reader.tasks.get(story.id);
@@ -86,7 +100,10 @@ test('an expired run restores a completed turn instead of generating another one
   store.bindTurn(run, 'summary-42');
   store.db.prepare('UPDATE runs SET lease_until = 0').run();
   const reader = new ReaderConversations(store, {
-    history: async () => [{ id: 'summary-42', status: 'completed', items: [{ id: 'answer', type: 'agentMessage', text: '已完成' }] }],
+    history: async () => [{ id: 'summary-42', status: 'completed', items: [
+      { id: 'reasoning', type: 'reasoning', summary: ['核对来源'], content: ['raw reasoning'] },
+      { id: 'answer', type: 'agentMessage', text: '已完成' },
+    ] }],
   });
   reader.read(story.id, 0);
   await reader.tasks.get(story.id);
@@ -94,6 +111,7 @@ test('an expired run restores a completed turn instead of generating another one
   assert.equal(restored.threadId, 'thread-42');
   assert.equal(restored.turns[0].status, 'completed');
   assert.equal(restored.events[0].text, '已完成');
+  assert.deepEqual(restored.progress.map(({ text }) => text), ['核对来源']);
 });
 
 test('interrupted summaries can retry, but a missing bound thread is never replaced', async (t) => {

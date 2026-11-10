@@ -3,7 +3,7 @@ import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { displayDate, displayRange, moveDate, recentDates, utcDate } from '../dates.mjs';
 
-const app = new App({ name: 'Hacker News Reader', version: '0.2.2' });
+const app = new App({ name: 'Hacker News Reader', version: '0.2.3' });
 const el = (id) => document.getElementById(id);
 const dates = el('dates');
 const storyList = el('stories');
@@ -219,6 +219,7 @@ function applyConversation(current, data, reset = false) {
   current.cursor = data.cursor;
   current.threadId = data.threadId;
   current.turns = data.turns;
+  current.progress = data.progress ?? [];
   current.error = data.error;
   current.checking = data.checking;
   renderConversation(current);
@@ -246,14 +247,13 @@ function renderMarkdown(body, markdown) {
 
 function renderConversation(current) {
   if (current !== view) return;
-  const renderKey = JSON.stringify([current.cursor, current.turns]);
+  const renderKey = JSON.stringify([current.cursor, current.turns, current.progress]);
   if (current.renderKey !== renderKey) {
     current.renderKey = renderKey;
     renderMessages(current);
   }
   const latest = current.turns.at(-1);
-  const running = latest?.status === 'running';
-  const status = current.connectionError || current.error || (current.pending || current.checking ? 'Connecting to session…' : running ? 'Codex is responding…' : '');
+  const status = current.connectionError || current.error || (current.pending || current.checking ? 'Connecting to session…' : '');
   text('conversation-status', status);
   el('retry-turn').hidden = current.pending || !['failed', 'interrupted'].includes(latest?.status);
   el('retry-connection').hidden = !current.connectionError && !current.error;
@@ -263,12 +263,30 @@ function renderConversation(current) {
   renderReadButton(current);
 }
 
+function renderProgress(activity, entries, awaitingAnswer) {
+  if (!awaitingAnswer && !activity.autoCollapsed) {
+    activity.panel.open = false;
+    activity.autoCollapsed = true;
+  }
+  activity.panel.hidden = !awaitingAnswer && !entries.length;
+  const label = awaitingAnswer ? 'Thinking…' : 'Activity';
+  if (activity.label.textContent !== label) activity.label.textContent = label;
+  const key = JSON.stringify(entries);
+  if (key === activity.key) return;
+  activity.key = key;
+  activity.list.replaceChildren(...entries.map(({ kind, text }) => node('li', `progress-${kind}`, text)));
+}
+
 function renderMessages(current) {
-  const pinned = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 48;
   const outputs = new Map();
   for (const [key, part] of current.parts) {
     if (!outputs.has(part.runId)) outputs.set(part.runId, new Map());
     outputs.get(part.runId).set(key, part.text);
+  }
+  const progress = new Map();
+  for (const entry of current.progress ?? []) {
+    if (!progress.has(entry.runId)) progress.set(entry.runId, []);
+    progress.get(entry.runId).push(entry);
   }
   for (const turn of current.turns) {
     let rendered = current.rendered.get(turn.id);
@@ -276,14 +294,21 @@ function renderMessages(current) {
       const section = node('section', 'turn');
       const reply = node('div', 'assistant-message');
       const error = node('p', 'turn-error');
+      const panel = node('details', 'turn-progress');
+      const label = node('summary', 'progress-label');
+      const list = node('ul', 'progress-list');
+      panel.open = turn.status === 'running';
+      panel.append(label, list);
       reply.append(node('p', 'message-label', turn.kind === 'summary' ? 'Codex summary' : 'Codex'));
-      section.append(node('p', 'user-message', turn.prompt), reply, error);
+      section.append(node('p', 'user-message', turn.prompt), panel, reply, error);
       messages.append(section);
-      rendered = { section, reply, error, parts: new Map() };
+      rendered = { section, reply, error, parts: new Map(), activity: { panel, label, list } };
       current.rendered.set(turn.id, rendered);
     }
     const parts = outputs.get(turn.id);
-    rendered.reply.hidden = !parts?.size;
+    const hasAnswer = [...(parts?.values() ?? [])].some((value) => value.trim());
+    renderProgress(rendered.activity, progress.get(turn.id) ?? [], turn.status === 'running' && !hasAnswer);
+    rendered.reply.hidden = !hasAnswer;
     for (const [key, part] of rendered.parts) {
       if (parts?.has(key)) continue;
       part.body.remove();
@@ -310,7 +335,6 @@ function renderMessages(current) {
     rendered.section.remove();
     current.rendered.delete(id);
   }
-  if (pinned) messages.scrollTop = messages.scrollHeight;
 }
 
 function schedulePoll(current) {

@@ -1,6 +1,17 @@
 import { randomUUID } from 'node:crypto';
 
-const isAnswer = (item) => item.type === 'agentMessage' && item.phase !== 'commentary';
+const isCommentary = (item) => item.type === 'agentMessage' && item.phase === 'commentary';
+const isAnswer = (item) => item.type === 'agentMessage' && !isCommentary(item);
+
+function activityLabel(item, finished) {
+  if (item.type === 'webSearch' || (item.type === 'mcpToolCall' && /(?:^|[.])web_(?:run|search)$/.test(item.tool))) {
+    return finished ? 'Web request finished' : 'Reading the web…';
+  }
+  if (item.type === 'commandExecution') return finished ? 'Command finished' : 'Running a command…';
+  if (item.type === 'mcpToolCall' || item.type === 'dynamicToolCall') {
+    return finished ? 'Tool call finished' : 'Using a tool…';
+  }
+}
 
 export class ReaderConversations {
   constructor(store, codex) {
@@ -76,8 +87,21 @@ export class ReaderConversations {
   }
 
   restoreItems(runId, items = []) {
-    for (const item of items) {
-      if (isAnswer(item)) this.store.record(runId, item.id, 'final', item.text);
+    for (const item of items) this.recordItem(runId, item, true);
+  }
+
+  recordItem(runId, item, finished) {
+    if (isCommentary(item)) {
+      this.store.recordProgress(runId, item.id, 'note', item.text);
+    } else if (isAnswer(item)) {
+      if (finished) this.store.record(runId, item.id, 'final', item.text);
+    } else if (item.type === 'reasoning') {
+      for (const [index, summary] of (item.summary ?? []).entries()) {
+        this.store.recordProgress(runId, `${item.id}/${index}`, 'note', summary);
+      }
+    } else {
+      const label = activityLabel(item, finished);
+      if (label) this.store.recordProgress(runId, item.id, 'activity', label);
     }
   }
 
@@ -125,13 +149,19 @@ export class ReaderConversations {
       if (method === 'turn/started') this.store.bindTurn(run, params.turn.id);
       if (method === 'model/rerouted' && params.fromModel !== params.toModel) rejectedModel = true;
       if (rejectedModel) return;
-      if (method === 'item/started' && item.type === 'agentMessage' && item.phase === 'commentary') commentary.add(item.id);
-      if (method === 'item/agentMessage/delta' && !commentary.has(params.itemId)) {
-        this.store.record(run.id, params.itemId, 'delta', params.delta);
-      }
-      if (method === 'item/completed' && item.type === 'agentMessage') {
-        if (isAnswer(item)) this.store.record(run.id, item.id, 'final', item.text);
-        else if (!commentary.has(item.id)) this.store.record(run.id, item.id, 'remove', '');
+      if (method === 'item/started' || method === 'item/completed') {
+        const finished = method === 'item/completed';
+        if (isCommentary(item)) {
+          // A completed item can clarify the phase if its start was missed.
+          if (finished && !commentary.has(item.id)) this.store.record(run.id, item.id, 'remove', '');
+          commentary.add(item.id);
+        }
+        this.recordItem(run.id, item, finished);
+      } else if (method === 'item/agentMessage/delta') {
+        if (commentary.has(params.itemId)) this.store.recordProgress(run.id, params.itemId, 'note', params.delta, true);
+        else this.store.record(run.id, params.itemId, 'delta', params.delta);
+      } else if (method === 'item/reasoning/summaryTextDelta') {
+        this.store.recordProgress(run.id, `${params.itemId}/${params.summaryIndex}`, 'note', params.delta, true);
       }
     });
 

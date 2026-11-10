@@ -72,10 +72,18 @@ h2 { margin-top: 4px; font-size: 23px; line-height: 1.25; font-weight: 650; over
 #mark-read-state { min-width: 112px; }
 #story-status:empty { display: none; }
 #story-status:not(:empty) { margin-top: 5px; }
-.messages { display: grid; gap: 18px; max-height: clamp(230px, calc(100dvh - 350px), 760px); overflow: auto; margin-top: 16px; padding: 0 4px 1px 0; }
+.messages { display: grid; gap: 18px; margin-top: 16px; padding: 0 4px 1px 0; }
 .messages:empty { display: none; }
 .turn { display: grid; justify-items: start; gap: 8px; min-width: 0; }
 .user-message { justify-self: end; max-width: min(90%, 62ch); padding: 8px 11px; border-radius: 9px; background: var(--surface); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.turn-progress { width: 100%; max-width: 76ch; border-bottom: 1px solid var(--line); color: var(--muted); }
+.progress-label { padding: 4px 0 6px; cursor: pointer; font-size: 12px; font-weight: 600; }
+.progress-label::marker { color: var(--accent); }
+.progress-list { display: grid; gap: 5px; margin: 0; padding: 3px 0 9px; list-style: none; font-size: 13px; overflow-wrap: anywhere; }
+.progress-list:empty { display: none; }
+.progress-note { white-space: pre-wrap; }
+.progress-activity { display: flex; align-items: baseline; gap: 7px; font-size: 12px; }
+.progress-activity::before { content: ''; flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); align-self: center; }
 .assistant-message { width: 100%; min-width: 0; }
 .message-label { color: var(--muted); font-size: 12px; font-weight: 650; }
 .reply-body { max-width: 76ch; margin-top: 5px; line-height: 1.65; overflow-wrap: anywhere; }
@@ -103,5 +111,4 @@ textarea { display: block; width: 100%; margin: 4px 0; padding: 7px 8px; resize:
   .list-pane { max-height: 260px; padding-bottom: 12px; border-right: 0; border-bottom: 1px solid var(--line); }
   .welcome { min-height: auto; padding-bottom: 22px; }
   .back-to-stories { display: block; margin-bottom: 10px; font-size: 12px; }
-  .messages { max-height: 54dvh; }
 }
