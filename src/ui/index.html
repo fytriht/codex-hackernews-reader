@@ -58,17 +58,15 @@
           </header>
           <aside class="story-actions" aria-label="Story actions">
             <div class="session-action">
-              <button id="open-session" type="button" aria-describedby="summary-status" disabled>Open Codex session <span aria-hidden="true">↗</span></button>
+              <button id="open-session" class="story-action story-action-primary" type="button" aria-describedby="summary-status" disabled>Open Codex session <span aria-hidden="true">↗</span></button>
               <p id="session-status" class="inline-feedback" role="status"></p>
             </div>
             <div class="story-read">
-              <button id="mark-read-state" type="button" disabled>Mark as unread</button>
+              <button id="mark-read-state" class="story-action" type="button" disabled>Mark as unread</button>
               <p id="read-status" class="inline-feedback" role="status"></p>
             </div>
-            <div class="story-links">
-              <a id="original" target="_blank" rel="noopener noreferrer">Original article <span aria-hidden="true">↗</span></a>
-              <a id="discussion" target="_blank" rel="noopener noreferrer">Hacker News discussion <span aria-hidden="true">↗</span></a>
-            </div>
+            <a id="original" class="story-action" target="_blank" rel="noopener noreferrer">Original article <span aria-hidden="true">↗</span></a>
+            <a id="discussion" class="story-action" target="_blank" rel="noopener noreferrer">Hacker News discussion <span aria-hidden="true">↗</span></a>
           </aside>
           <section class="summary-content" aria-label="Story summary">
             <p id="summary-status" class="summary-status" role="status"></p>

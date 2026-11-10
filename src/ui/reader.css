@@ -115,19 +115,26 @@ h1 { font-size: 22px; font-weight: 650; line-height: 1.2; letter-spacing: -.035e
 .story-header { grid-area: title; padding-bottom: 16px; border-bottom: 1px solid var(--reading-line); }
 #story-title { font-size: clamp(25px, 4.35cqw, 36px); font-weight: 600; line-height: 1.12; letter-spacing: -.035em; text-wrap: pretty; overflow-wrap: anywhere; }
 .story-meta { margin-top: 9px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
-.story-actions, .story-links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; }
-.story-actions { grid-area: actions; }
-.story-actions :is(a, button) { display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 5px 8px; font-size: 12px; font-weight: 550; text-align: start; }
-.story-links { flex-basis: 100%; padding-top: 5px; border-top: 1px solid var(--reading-line); }
-.story-links a { border-radius: 6px; color: var(--text); text-decoration: none; }
-.story-links a:hover { background: var(--reading-hover); }
-.story-links a span { flex: none; color: var(--muted); }
-.story-links a:is(:hover, :focus-visible) span { color: var(--accent); }
-#open-session { background: var(--reading-hover); border-color: var(--reading-line); font-weight: 640; }
-#open-session:not(:disabled):hover { border-color: var(--muted); }
-#open-session:disabled { opacity: 1; color: var(--muted); background: var(--reading-paper); }
-#mark-read-state, .back-to-stories { border-color: transparent; background: transparent; color: var(--muted); font-size: 12px; }
-#mark-read-state:not(:disabled):hover, .back-to-stories:hover { border-color: transparent; color: var(--text); background: var(--reading-hover); }
+.story-actions { grid-area: actions; display: flex; flex-wrap: wrap; align-items: start; gap: 4px 7px; }
+.story-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 5px 8px;
+  border: 1px solid var(--story-action-border, transparent);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  text-align: start;
+  text-decoration: none;
+}
+.story-action:not(:disabled):hover { border-color: var(--story-action-border, transparent); background: var(--reading-hover); }
+.story-action-primary { --story-action-border: var(--reading-line); background: var(--background); font-weight: 550; }
+.story-action-primary:disabled { opacity: 1; color: var(--muted); background: var(--reading-paper); }
+.back-to-stories { border-color: transparent; background: transparent; color: var(--muted); font-size: 12px; }
+.back-to-stories:hover { border-color: transparent; color: var(--text); background: var(--reading-hover); }
 .inline-feedback { padding: 4px 8px; max-width: 30ch; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .inline-feedback:empty, .summary-status:empty, .messages:empty { display: none; }
 .summary-content { grid-area: summary; min-width: 0; }
@@ -212,14 +219,12 @@ textarea { display: block; width: 100%; margin: 4px 0; padding: 7px 8px; resize:
       position: sticky;
       inset-block-start: 16px;
       display: grid;
-      gap: 8px;
+      justify-items: start;
+      gap: 4px;
       padding: 0 0 0 12px;
       border: 0;
       border-inline-start: 1px solid var(--reading-line);
     }
-    .story-links { display: grid; gap: 0; }
-    .story-actions :is(a, button) { justify-content: space-between; }
-    .story-actions button { width: 100%; }
   }
 }
 @media (max-width: 640px) {
@@ -237,14 +242,12 @@ textarea { display: block; width: 100%; margin: 4px 0; padding: 7px 8px; resize:
   .back-to-stories { display: inline-flex; align-items: center; gap: 4px; }
   .story-layout { padding-top: 9px; }
   .story-header { padding-bottom: 13px; }
-  .story-actions, .story-links { column-gap: 4px; }
-  .story-links a, .story-actions #mark-read-state { gap: 4px; padding-inline: 3px; }
-  .story-actions #mark-read-state { font-size: 11px; }
+  .story-actions { column-gap: 4px; }
   .reply-body { line-height: 1.75; }
 }
 @media (pointer: coarse) {
   .list-pane { --edition-max-height: 44px; }
-  .story, .feed-switch button, .story-actions :is(a, button), .back-to-stories, .notice button { min-height: 44px; }
+  .story, .feed-switch button, .story-action, .back-to-stories, .notice button { min-height: 44px; }
   .summary-toolbar { min-height: 44px; }
   .summary-toolbar summary { min-height: 44px; align-content: center; }
 }
