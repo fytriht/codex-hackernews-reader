@@ -50,13 +50,16 @@ export class CodexClient {
     };
     child.once('error', disconnected);
     child.once('close', () => disconnected(new Error('The Codex session service disconnected.')));
-    child.stdin.on('error', disconnected);
+    child.stdin.on('error', (error) => {
+      child.kill();
+      disconnected(error);
+    });
     const lines = createInterface({ input: child.stdout });
     lines.on('line', (line) => {
       try { this.receive(JSON.parse(line)); } catch (error) { console.error(`[hn-reader] Codex event: ${error.message}`); }
     });
     try {
-      await this.request('initialize', { clientInfo: { name: 'hn_reader', version: '0.2.3' }, capabilities: { experimentalApi: true } });
+      await this.request('initialize', { clientInfo: { name: 'hn_reader', version: '0.2.4' }, capabilities: { experimentalApi: true } });
       this.write({ method: 'initialized' });
     } catch (error) {
       child.kill();
@@ -189,6 +192,22 @@ export class CodexClient {
       clearTimeout(timer);
       this.active.delete(threadId);
     }
+  }
+
+  async release() {
+    const child = this.child;
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
+    // Unsubscribing leaves the writer lock held during the server's idle grace period.
+    await new Promise((resolve) => {
+      const terminate = setTimeout(() => child.kill(), 3_000);
+      const force = setTimeout(() => child.kill('SIGKILL'), 6_000);
+      child.once('close', () => {
+        clearTimeout(terminate);
+        clearTimeout(force);
+        resolve();
+      });
+      child.stdin.end();
+    });
   }
 
   close() {

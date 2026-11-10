@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { openCodexSession } from './codex.mjs';
 
 const isCommentary = (item) => item.type === 'agentMessage' && item.phase === 'commentary';
 const isAnswer = (item) => item.type === 'agentMessage' && !isCommentary(item);
@@ -14,12 +15,14 @@ function activityLabel(item, finished) {
 }
 
 export class ReaderConversations {
-  constructor(store, codex) {
+  constructor(store, codex, createWriter) {
     this.store = store;
     this.codex = codex;
+    this.createWriter = createWriter;
     this.owner = randomUUID();
     this.tasks = new Map();
     this.restores = new Map();
+    this.writers = new Set();
   }
 
   open(id) {
@@ -39,6 +42,14 @@ export class ReaderConversations {
     const run = this.store.retry(id, failedId, this.owner, requestId);
     if (run) this.work(run, () => this.generate(run));
     return this.snapshot(id);
+  }
+
+  async openSession(id, launch = openCodexSession) {
+    const story = this.store.story(id);
+    if (this.store.latestRun(id)?.status === 'running') {
+      throw new Error('Wait for Codex to finish this reply before opening the session.');
+    }
+    await launch(story.thread_id);
   }
 
   read(id, cursor) {
@@ -125,16 +136,32 @@ export class ReaderConversations {
   }
 
   async generate(run) {
+    const writer = this.createWriter();
+    this.writers.add(writer);
+    let turn;
+    try {
+      turn = await this.generateTurn(run, writer);
+    } finally {
+      await writer.release();
+      this.writers.delete(writer);
+    }
+    this.store.finish(run, turn.status, turn.error?.message ?? null);
+  }
+
+  async generateTurn(run, writer) {
     const story = this.store.story(run.story_id);
     let threadId = story.thread_id;
     if (!threadId) {
-      threadId = await this.codex.newThread(story.title);
+      threadId = await writer.newThread(story.title);
       this.store.attachThread(run, threadId);
     } else {
       try {
-        await this.codex.resume(threadId);
+        await writer.resume(threadId);
         this.store.setThreadError(story.id, null);
       } catch (error) {
+        if (error.message.includes('already has an active writer')) {
+          throw new Error('This session is open in another app. Close it there, then retry in Reader.');
+        }
         const message = `Could not resume this Codex session. ${error.message}`;
         this.store.setThreadError(story.id, message);
         throw new Error(message);
@@ -143,7 +170,7 @@ export class ReaderConversations {
 
     const commentary = new Set();
     let rejectedModel = false;
-    const turn = await this.codex.run(threadId, run, (method, params) => {
+    const turn = await writer.run(threadId, run, (method, params) => {
       if (!this.store.owns(run)) throw new Error('This response is being recovered.');
       const item = params.item;
       if (method === 'turn/started') this.store.bindTurn(run, params.turn.id);
@@ -167,11 +194,15 @@ export class ReaderConversations {
 
     if (rejectedModel || turn.rerouted) {
       this.store.clearOutput(run.id);
-      this.store.finish(run, 'failed', 'Codex could not keep GPT‑6.1 Terra Fast. The response was stopped.');
-      return;
+      return { status: 'failed', error: { message: 'Codex could not keep GPT‑6.1 Terra Fast. The response was stopped.' } };
     }
     this.store.bindTurn(run, turn.id);
     this.restoreItems(run.id, turn.items);
-    this.store.finish(run, turn.status, turn.error?.message ?? null);
+    return turn;
+  }
+
+  close() {
+    this.codex.close();
+    for (const writer of this.writers) writer.close();
   }
 }

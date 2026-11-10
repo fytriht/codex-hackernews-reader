@@ -5,14 +5,14 @@ import { join } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { CodexClient, modelLabel, openCodexSession } from './codex.mjs';
+import { CodexClient, modelLabel } from './codex.mjs';
 import { ReaderConversations } from './conversations.mjs';
 import { isDate } from './dates.mjs';
 import { fetchArchive, loadIssue } from './hn.mjs';
 import { ReaderStore, defaultPrompt } from './store.mjs';
 
-const version = '0.2.3';
-const ui = 'ui://hn-reader/v2.3.html';
+const version = '0.2.4';
+const ui = 'ui://hn-reader/v2.4.html';
 const mimeType = 'text/html;profile=mcp-app';
 const icon = readFileSync(join(__dirname, '../assets/hn.svg')).toString('base64');
 const server = new McpServer({
@@ -22,7 +22,7 @@ const server = new McpServer({
 const dataDir = process.env.HN_DATA_DIR || join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'codex-hn-reader');
 const store = new ReaderStore(join(dataDir, 'reader.sqlite3'));
 const codex = new CodexClient(dataDir);
-const conversations = new ReaderConversations(store, codex);
+const conversations = new ReaderConversations(store, codex, () => new CodexClient(dataDir));
 const readOnly = { readOnlyHint: true, openWorldHint: true };
 const date = z.string().refine(isDate, 'Expected a calendar date in YYYY-MM-DD format');
 const storyId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
@@ -91,7 +91,7 @@ appTool('open_hn_story', 'Open story conversation', { storyId }, ({ storyId }) =
 appTool('set_hn_story_read', 'Set story read state', { storyId, read: z.boolean() },
   ({ storyId, read }) => store.setRead(storyId, read), { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
 appTool('open_hn_session', 'Open Codex session', { storyId }, async ({ storyId }) => {
-  await openCodexSession(store.story(storyId).thread_id);
+  await conversations.openSession(storyId);
   return {};
 }, { readOnlyHint: true, openWorldHint: false });
 appTool('send_hn_followup', 'Continue story conversation', {
@@ -109,8 +109,8 @@ appTool('get_hn_reader_settings', 'Read reader settings', {}, () => ({ prompt: s
 appTool('set_hn_summary_prompt', 'Save summary prompt', { prompt: z.string().trim().min(1).max(6_000).nullable() },
   ({ prompt }) => ({ prompt: store.savePrompt(prompt) }), { readOnlyHint: false, destructiveHint: false });
 
-process.once('exit', () => codex.close());
-process.stdin.once('end', () => codex.close());
+process.once('exit', () => conversations.close());
+process.stdin.once('end', () => conversations.close());
 server.connect(new StdioServerTransport()).catch((error) => {
   console.error(`[hn-reader] ${error.message}`);
   process.exitCode = 1;

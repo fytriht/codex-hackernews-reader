@@ -3,7 +3,7 @@ import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { displayDate, displayRange, moveDate, recentDates, utcDate } from '../dates.mjs';
 
-const app = new App({ name: 'Hacker News Reader', version: '0.2.3' });
+const app = new App({ name: 'Hacker News Reader', version: '0.2.4' });
 const el = (id) => document.getElementById(id);
 const dates = el('dates');
 const storyList = el('stories');
@@ -253,13 +253,15 @@ function renderConversation(current) {
     renderMessages(current);
   }
   const latest = current.turns.at(-1);
+  const running = latest?.status === 'running';
   const status = current.connectionError || current.error || (current.pending || current.checking ? 'Connecting to session…' : '');
   text('conversation-status', status);
-  el('retry-turn').hidden = current.pending || !['failed', 'interrupted'].includes(latest?.status);
+  el('retry-turn').hidden = current.pending || current.openingSession || !['failed', 'interrupted'].includes(latest?.status);
   el('retry-connection').hidden = !current.connectionError && !current.error;
-  question.disabled = current.pending || current.checking || Boolean(current.error || current.connectionError) || latest?.status !== 'completed';
+  question.disabled = current.pending || current.checking || current.openingSession || Boolean(current.error || current.connectionError) || latest?.status !== 'completed';
   el('send').disabled = question.disabled || !question.value.trim();
-  sessionButton.disabled = !current.threadId || current.openingSession;
+  sessionButton.disabled = !current.threadId || current.pending || running || current.openingSession;
+  sessionButton.title = running ? 'Available after Codex finishes this reply.' : '';
   renderReadButton(current);
 }
 
@@ -438,9 +440,9 @@ el('send').addEventListener('click', sendQuestion);
 readButton.addEventListener('click', () => { if (view) changeRead(view, !isRead(view.story.id)); });
 sessionButton.addEventListener('click', async () => {
   const current = view;
-  if (!current?.threadId || current.openingSession) return;
+  if (!current?.threadId || sessionButton.disabled) return;
   current.openingSession = true;
-  sessionButton.disabled = true;
+  renderConversation(current);
   text('story-status', 'Opening Codex session…');
   try {
     await call('open_hn_session', { storyId: current.story.id });

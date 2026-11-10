@@ -54,6 +54,7 @@ test('a live summary yields deltas, then calibrates the final text and continues
   const codex = {
     newThread: async () => 'thread-42',
     resume: async (id) => assert.equal(id, 'thread-42'),
+    release: async () => {},
     async run(id, run, onEvent) {
       started.push([id, run.kind, run.prompt]);
       onEvent('turn/started', { turn: { id: `turn-${run.kind}` } });
@@ -72,7 +73,7 @@ test('a live summary yields deltas, then calibrates the final text and continues
       return { id: `turn-${run.kind}`, status: 'completed', items: [{ id: 'message', type: 'agentMessage', text: '最终文本' }] };
     },
   };
-  const reader = new ReaderConversations(store, codex);
+  const reader = new ReaderConversations(store, codex, () => codex);
   reader.open(story.id);
   reader.open(story.id);
   await new Promise(setImmediate);
@@ -119,15 +120,38 @@ test('interrupted summaries can retry, but a missing bound thread is never repla
   const run = store.open(story.id, 'stopped-process');
   store.attachThread(run, 'missing-thread');
   store.finish(run, 'interrupted');
-  const reader = new ReaderConversations(store, {
+  const reader = new ReaderConversations(store, {}, () => ({
     resume: async () => { throw new Error('Thread not found'); },
-  });
+    release: async () => {},
+  }));
   reader.retry(story.id, run.id, requestId);
   await reader.tasks.get(story.id);
   const result = reader.read(story.id);
   assert.equal(result.threadId, 'missing-thread');
   assert.equal(result.turns.at(-1).status, 'failed');
   assert.match(result.error, /Could not resume/);
+});
+
+test('the original Desktop session opens only after the writer releases it', async (t) => {
+  const store = setup(t);
+  const writerStopped = Promise.withResolvers();
+  const releasing = Promise.withResolvers();
+  t.after(() => writerStopped.resolve());
+  const reader = new ReaderConversations(store, {}, () => ({
+    newThread: async () => requestId,
+    run: async () => ({ id: 'turn-42', status: 'completed', items: [] }),
+    release: () => {
+      releasing.resolve();
+      return writerStopped.promise;
+    },
+  }));
+  reader.open(story.id);
+  await releasing.promise;
+  const launch = async (threadId) => assert.equal(threadId, requestId);
+  await assert.rejects(reader.openSession(story.id, launch), /Wait for Codex to finish/);
+  writerStopped.resolve();
+  await reader.tasks.get(story.id);
+  await reader.openSession(story.id, launch);
 });
 
 test('the model check rejects Terra when its Fast tier is absent', async () => {
