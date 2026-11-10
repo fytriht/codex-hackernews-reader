@@ -3,10 +3,14 @@ import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { displayDate, displayRange, moveDate, recentDates, utcDate } from '../dates.mjs';
 
-const app = new App({ name: 'Hacker News Reader', version: '0.2.5' });
+const app = new App({ name: 'Hacker News Reader', version: '0.2.6' });
 const el = (id) => document.getElementById(id);
-const dates = el('dates');
-const storyList = el('stories');
+const listPane = el('issue-pane');
+const detail = el('detail');
+const narrow = window.matchMedia('(max-width: 640px)');
+const archiveList = el('archive-issues');
+const archiveEditions = new Map();
+const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'UTC' });
 const messages = el('messages');
 const question = el('question');
 const sessionButton = el('open-session');
@@ -19,7 +23,11 @@ let readRevision = 0;
 const drafts = new Map();
 const pendingQuestions = new Map();
 let today = utcDate();
-let selectedDate = moveDate(today, -1);
+const feeds = {
+  archive: { scrollTop: 0, detailOpen: false },
+  today: { scrollTop: 0, detailOpen: false },
+};
+let feed = 'archive';
 let view;
 let pollTimer;
 
@@ -30,8 +38,12 @@ function node(tag, className, content) {
   return element;
 }
 
+function setText(element, value) {
+  if (element.textContent !== value) element.textContent = value;
+}
+
 function text(id, value) {
-  if (el(id).textContent !== value) el(id).textContent = value;
+  setText(el(id), value);
 }
 
 async function call(name, args = {}) {
@@ -57,79 +69,47 @@ function statusDot() {
 }
 
 function updateDot(button, unread) {
-  button.querySelector('.status-dot').classList.toggle('unread-dot', unread === true);
-  if (unread === undefined) button.removeAttribute('aria-description');
-  else button.setAttribute('aria-description', unread ? 'Unread' : 'Read');
+  button.querySelector('.status-dot').classList.toggle('unread-dot', unread);
+  button.setAttribute('aria-description', unread ? 'Unread' : 'Read');
 }
 
-function renderDates() {
-  const previous = new Map([...dates.querySelectorAll('.date-tab')].map((button) => [button.dataset.date, button]));
-  const buttons = recentDates(today).map((date, index) => {
-    const key = index ? date : '';
-    let button = previous.get(key);
-    if (!button) {
-      button = node('button', 'date-tab');
-      button.type = 'button';
-      button.dataset.date = key;
-      button.append(node('span', 'date-label', index ? displayDate(date) : 'Today · Live'), statusDot());
-    }
-    button.setAttribute('aria-pressed', String((selectedDate ?? '') === key));
-    const issue = issues.get(date);
-    updateDot(button, issue?.stories.some((story) => !isRead(story.id)));
-    button.title = !issue && issueErrors.has(date) ? 'Issue unavailable' : '';
-    return button;
-  });
-  const [live, ...past] = buttons;
-  if (el('live-date').firstElementChild !== live) el('live-date').replaceChildren(live);
-  if (past.some((button, index) => el('past-dates').children[index] !== button)) el('past-dates').replaceChildren(...past);
+function liveKey(day = today) {
+  return `live:${day}`;
 }
 
-function loadDate(date, { silent = false } = {}) {
-  const day = date ?? today;
-  if (issueRequests.has(day)) return issueRequests.get(day);
-  issueErrors.delete(day);
+function loadDate(date) {
+  const key = date ?? liveKey();
+  if (issueRequests.has(key)) return issueRequests.get(key);
+  issueErrors.delete(key);
   const revision = ++readRevision;
   const request = call('list_hn_issue', date ? { date } : {}).then((issue) => {
-    if (!date && issue.latest !== today) {
+    if (!date && issue.latest > today) {
       today = issue.latest;
       prefetchDates();
     }
-    issues.set(issue.requestedDate, issue);
+    const resultKey = date ?? liveKey(issue.requestedDate);
+    if (!date && (issue.requestedDate !== today || (key !== resultKey && (issues.has(resultKey) || issueRequests.has(resultKey))))) return;
+    issues.set(resultKey, issue);
     for (const story of issue.stories) rememberRead(story.id, story.read, revision);
-  }).catch(() => issueErrors.add(day)).finally(() => {
-    issueRequests.delete(day);
-    renderDates();
-    if ((selectedDate ?? today) === day || (!date && !selectedDate)) renderIssue();
-    else updateRows();
+  }).catch(() => issueErrors.add(key)).finally(() => {
+    issueRequests.delete(key);
+    renderFeeds();
   });
-  issueRequests.set(day, request);
-  if (!silent && (selectedDate ?? today) === day) renderIssue();
+  issueRequests.set(key, request);
+  renderFeeds();
   return request;
 }
 
 function prefetchDates() {
   const queue = recentDates(today).slice(1).filter((date) => !issues.has(date));
   async function fetchNext() {
-    while (queue.length) await loadDate(queue.shift(), { silent: true });
+    while (queue.length) await loadDate(queue.shift());
   }
   fetchNext();
   fetchNext();
 }
 
-function renderIssue() {
-  const date = selectedDate ?? today;
-  const issue = issues.get(date);
-  const error = issueErrors.has(date);
-  el('issue-heading').hidden = !issue;
-  el('issue-state').hidden = !error && Boolean(issue?.stories.length);
-  el('retry-issue').hidden = !error;
-  text('issue-message', error ? 'Could not load the HN issue. Try again.' : issue ? 'No stories for this issue.' : 'Loading the HN issue…');
-  el('notice').hidden = !issue || issue.requestedDate === issue.date;
-  if (issue) {
-    text('feed-label', `${displayDate(issue.date)} · Top ${issue.stories.length}`);
-    text('feed-range', displayRange(issue.date));
-    text('notice', `Today's issue is not available yet. Showing ${displayDate(issue.date)}.`);
-  }
+function renderStories(storyList, issue, date) {
   const rows = new Map([...storyList.children].map((row) => [Number(row.firstChild.dataset.storyId), row]));
   for (const [index, story] of (issue?.stories ?? []).entries()) {
     let row = rows.get(story.id);
@@ -141,7 +121,7 @@ function renderIssue() {
       const info = node('span', 'row-content');
       info.append(node('span', 'row-title'), node('span', 'row-meta'));
       button.append(node('span', 'rank'), info, statusDot());
-      button.addEventListener('click', () => openStory(row.story));
+      button.addEventListener('click', () => openStory(row.story, date));
       row.append(button);
     }
     rows.delete(story.id);
@@ -153,14 +133,112 @@ function renderIssue() {
     if (storyList.children[index] !== row) storyList.insertBefore(row, storyList.children[index] ?? null);
   }
   for (const row of rows.values()) row.remove();
+}
+
+function issueBody(container, date) {
+  const range = node('p', 'edition-range muted');
+  const status = node('div', 'issue-state');
+  const message = node('p', '');
+  message.setAttribute('role', 'status');
+  const action = node('button', '');
+  action.type = 'button';
+  action.addEventListener('click', () => {
+    const issue = issues.get(liveKey());
+    if (!date && !issueErrors.has(liveKey()) && issue && issue.date !== issue.requestedDate) {
+      openArchiveDate(issue.date);
+    } else {
+      loadDate(date);
+    }
+  });
+  const stories = node('ol', 'stories');
+  status.append(message, action);
+  container.append(range, status, stories);
+  return { range, status, message, action, stories, date };
+}
+
+function renderIssueBody(body, issue, error, fallback) {
+  const displayed = fallback ? undefined : issue;
+  body.range.hidden = !displayed;
+  if (displayed) setText(body.range, displayRange(displayed.date) + (body.date ? '' : ' · Updates every minute'));
+  body.status.hidden = !error && Boolean(displayed?.stories.length);
+  setText(body.message, error ? 'Could not load the HN issue. Try again.'
+    : fallback ? 'The live issue is not available yet.'
+      : issue ? 'No stories for this issue.' : 'Loading the HN issue…');
+  body.action.hidden = !error && !fallback;
+  if (!body.action.hidden) setText(body.action, error ? 'Retry' : `Open ${displayDate(fallback)} in Archive`);
+  if (body.displayed !== displayed) {
+    renderStories(body.stories, displayed, body.date);
+    body.displayed = displayed;
+  }
+}
+
+function addArchiveEdition(date) {
+  const section = node('section', 'edition');
+  const heading = node('h3', '');
+  const toggle = node('button', 'edition-toggle');
+  const label = node('span', 'edition-label');
+  const status = node('span', 'edition-status');
+  const chevron = node('span', 'edition-chevron');
+  const container = node('div', '');
+  toggle.type = 'button';
+  container.id = `edition-${date}`;
+  toggle.setAttribute('aria-controls', container.id);
+  chevron.setAttribute('aria-hidden', 'true');
+  label.append(node('span', 'edition-date', displayDate(date)), node('span', 'muted', weekday.format(new Date(date))));
+  toggle.append(chevron, label, status);
+  heading.append(toggle);
+  section.append(heading, container);
+  const edition = { section, toggle, status, container, body: issueBody(container, date) };
+  toggle.addEventListener('click', () => {
+    edition.manual = container.hidden;
+    renderArchive();
+  });
+  archiveEditions.set(date, edition);
+  return edition;
+}
+
+function renderArchive() {
+  const dates = recentDates(today).slice(1);
+  for (const [date, edition] of archiveEditions) {
+    if (dates.includes(date)) continue;
+    edition.section.remove();
+    archiveEditions.delete(date);
+  }
+  for (const [index, date] of dates.entries()) {
+    const edition = archiveEditions.get(date) ?? addArchiveEdition(date);
+    if (archiveList.children[index] !== edition.section) archiveList.insertBefore(edition.section, archiveList.children[index] ?? null);
+    const issue = issues.get(date);
+    const error = issueErrors.has(date);
+    const unread = issue?.stories.filter((story) => !isRead(story.id)).length ?? 0;
+    // Keep the issue being read open even when its last unread story was just opened.
+    const open = edition.manual ?? (unread > 0 || feeds.archive.current?.date === date);
+    edition.toggle.setAttribute('aria-expanded', String(open));
+    edition.container.hidden = !open;
+    setText(edition.status, error ? 'Unavailable' : !issue ? 'Loading…' : unread ? `${unread} unread` : '');
+    edition.status.toggleAttribute('data-unread', !error && unread > 0);
+    renderIssueBody(edition.body, issue, error);
+  }
+}
+
+const todayBody = issueBody(el('today-issue'));
+function renderFeeds() {
+  renderArchive();
+  const key = liveKey();
+  const issue = issues.get(key);
+  renderIssueBody(todayBody, issue, issueErrors.has(key), issue && issue.requestedDate !== issue.date ? issue.date : undefined);
   updateRows();
 }
 
 function updateRows() {
-  for (const button of storyList.querySelectorAll('.story')) {
-    const id = Number(button.dataset.storyId);
-    button.setAttribute('aria-pressed', String(view?.story.id === id));
-    updateDot(button, !isRead(id));
+  for (const [body, current] of [
+    [todayBody, feeds.today.current],
+    ...[...archiveEditions.values()].map(({ body }) => [body, feeds.archive.current]),
+  ]) {
+    for (const button of body.stories.querySelectorAll('.story')) {
+      const id = Number(button.dataset.storyId);
+      button.setAttribute('aria-pressed', String(current?.story.id === id && current.date === body.date));
+      updateDot(button, !isRead(id));
+    }
   }
   if (view) renderReadButton(view);
 }
@@ -178,8 +256,7 @@ async function changeRead(current, read) {
   try {
     const result = await call('set_hn_story_read', { storyId: current.story.id, read });
     rememberRead(current.story.id, result.read);
-    updateRows();
-    renderDates();
+    renderFeeds();
     if (current === view) text('story-status', read ? '' : 'Marked as unread.');
   } catch (error) {
     if (current === view) text('story-status', error.message);
@@ -189,21 +266,52 @@ async function changeRead(current, read) {
   }
 }
 
-function closeStory() {
+function showStory(current) {
   clearTimeout(pollTimer);
-  view = undefined;
-  el('welcome').hidden = false;
-  el('detail').hidden = true;
+  if (view) view.messageNodes = [...messages.childNodes];
+  messages.replaceChildren(...(current?.messageNodes ?? []));
+  view = current;
+  el('workspace').toggleAttribute('data-detail-open', feeds[feed].detailOpen && Boolean(current));
+  el('welcome').hidden = Boolean(current);
+  detail.hidden = !current;
+  if (!current) return;
+
+  current.messageNodes = undefined;
+  const { story } = current;
+  text('story-title', story.title);
+  text('story-meta', story.site);
+  text('story-status', '');
+  el('original').href = story.url;
+  el('original').hidden = story.url === story.discussionUrl;
+  el('discussion').href = story.discussionUrl;
+  question.value = drafts.get(story.id) ?? '';
+  renderConversation(current);
+  detail.scrollTop = current.scrollTop ?? 0;
+  schedulePoll(current, current.opened);
 }
 
-function showDate(date) {
-  if (selectedDate !== date) {
-    selectedDate = date;
-    closeStory();
+function showFeed(next) {
+  if (feed === next) return;
+  if (!narrow.matches || !feeds[feed].detailOpen) feeds[feed].scrollTop = listPane.scrollTop;
+  if (view && (!narrow.matches || feeds[feed].detailOpen)) view.scrollTop = detail.scrollTop;
+  feed = next;
+  for (const name of Object.keys(feeds)) {
+    el(`${name}-feed`).hidden = name !== feed;
+    el(`show-${name}`).setAttribute('aria-pressed', String(name === feed));
   }
-  renderDates();
-  renderIssue();
-  if (!date || !issues.has(date) || issueErrors.has(date)) loadDate(date);
+  const state = feeds[feed];
+  showStory(state.current);
+  listPane.scrollTop = state.scrollTop;
+}
+
+function openArchiveDate(date) {
+  const edition = archiveEditions.get(date);
+  if (edition) edition.manual = true;
+  feeds.archive.detailOpen = false;
+  renderArchive();
+  showFeed('archive');
+  edition?.toggle.focus();
+  edition?.toggle.scrollIntoView({ block: 'nearest' });
 }
 
 function applyConversation(current, data, reset = false) {
@@ -343,21 +451,28 @@ function renderMessages(current) {
   }
 }
 
-function schedulePoll(current) {
+function schedulePoll(current, catchUp = false) {
   if (current !== view) return;
   clearTimeout(pollTimer);
-  if (current.turns.at(-1)?.status !== 'running' && !current.checking) return;
+  if (current.pending || current.polling || (!catchUp && current.turns.at(-1)?.status !== 'running' && !current.checking)) return;
   pollTimer = setTimeout(async () => {
     if (current !== view) return;
+    current.polling = true;
+    const revision = current.syncRevision;
     try {
       const data = await call('get_hn_conversation', { storyId: current.story.id, after: current.cursor });
-      if (current !== view) return;
-      current.connectionError = '';
-      applyConversation(current, data);
-      schedulePoll(current);
+      if (current.syncRevision === revision) {
+        current.connectionError = '';
+        applyConversation(current, data);
+      }
     } catch (error) {
-      current.connectionError = error.message;
-      renderConversation(current);
+      if (current.syncRevision === revision) {
+        current.connectionError = error.message;
+        renderConversation(current);
+      }
+    } finally {
+      current.polling = false;
+      if (!current.connectionError) schedulePoll(current);
     }
   }, 300);
 }
@@ -365,6 +480,7 @@ function schedulePoll(current) {
 async function updateConversation(current, tool, args = {}) {
   clearTimeout(pollTimer);
   current.pending = true;
+  current.syncRevision = (current.syncRevision ?? 0) + 1;
   current.connectionError = '';
   renderConversation(current);
   try {
@@ -378,10 +494,8 @@ async function updateConversation(current, tool, args = {}) {
     if (tool === 'open_hn_story' && !current.opened) {
       current.opened = true;
       rememberRead(current.story.id, true);
-      updateRows();
-      renderDates();
+      renderFeeds();
     }
-    if (current !== view) return;
     applyConversation(current, result, true);
   } catch (error) {
     current.connectionError = error.message;
@@ -392,27 +506,26 @@ async function updateConversation(current, tool, args = {}) {
   }
 }
 
-function openStory(story) {
+function openStory(story, date) {
+  const state = feeds[feed];
+  if (!state.detailOpen && narrow.matches) state.scrollTop = listPane.scrollTop;
+  state.detailOpen = true;
   if (view?.story.id === story.id) {
+    view.date = date;
+    el('workspace').setAttribute('data-detail-open', '');
+    renderFeeds();
+    if (narrow.matches) {
+      detail.scrollTop = view.scrollTop ?? 0;
+      detail.focus({ preventScroll: true });
+    }
     changeRead(view, true);
     return;
   }
-  view = { story, cursor: 0, turns: [], parts: new Map(), rendered: new Map() };
-  const detail = el('detail');
-  el('welcome').hidden = true;
-  detail.hidden = false;
-  messages.replaceChildren();
-  detail.scrollTop = 0;
-  text('story-title', story.title);
-  text('story-meta', story.site);
-  text('story-status', '');
-  el('original').href = story.url;
-  el('original').hidden = story.url === story.discussionUrl;
-  el('discussion').href = story.discussionUrl;
-  question.value = drafts.get(story.id) ?? '';
-  updateRows();
+  state.current = { story, date, cursor: 0, turns: [], parts: new Map(), rendered: new Map() };
+  showStory(state.current);
+  renderFeeds();
   updateConversation(view, 'open_hn_story');
-  if (window.matchMedia('(max-width: 640px)').matches) detail.focus({ preventScroll: true });
+  if (narrow.matches) detail.focus({ preventScroll: true });
 }
 
 function sendQuestion() {
@@ -425,16 +538,18 @@ function sendQuestion() {
   updateConversation(view, 'send_hn_followup', { requestId, text: value });
 }
 
-dates.addEventListener('click', (event) => {
-  const button = event.target.closest('[data-date]');
-  if (button) showDate(button.dataset.date || null);
-});
-el('retry-issue').addEventListener('click', () => loadDate(selectedDate));
+el('show-archive').addEventListener('click', () => showFeed('archive'));
+el('show-today').addEventListener('click', () => showFeed('today'));
 el('back-to-stories').addEventListener('click', () => {
-  const selected = storyList.querySelector('.story[aria-pressed="true"]');
-  closeStory();
-  updateRows();
-  selected?.focus();
+  if (!view) return;
+  view.scrollTop = detail.scrollTop;
+  feeds[feed].detailOpen = false;
+  el('workspace').removeAttribute('data-detail-open');
+  listPane.scrollTop = feeds[feed].scrollTop;
+  const edition = archiveEditions.get(view.date);
+  const body = feed === 'archive' ? edition?.body : todayBody;
+  const selected = !edition?.container.hidden && body?.stories.querySelector('.story[aria-pressed="true"]');
+  (selected || edition?.toggle || el(`show-${feed}`)).focus({ preventScroll: true });
 });
 el('retry-connection').addEventListener('click', () => {
   if (!view || view.pending) return;
@@ -518,13 +633,11 @@ function setTheme({ theme } = {}) {
 
 function refreshLive() {
   const current = utcDate();
-  if (current !== today) {
+  if (current > today) {
     today = current;
-    if (selectedDate && !recentDates(today).includes(selectedDate)) showDate(moveDate(today, -1));
-    renderDates();
     prefetchDates();
   }
-  loadDate(null, { silent: true });
+  loadDate(null);
 }
 
 function scheduleRollover() {
@@ -539,10 +652,9 @@ app.onhostcontextchanged = setTheme;
 app.connect().then(() => {
   setTheme(app.getHostContext());
   el('open-settings').disabled = false;
-  renderDates();
-  loadDate(selectedDate);
-  loadDate(null, { silent: true });
+  el('reader-status').hidden = true;
+  loadDate(null);
   prefetchDates();
   setInterval(refreshLive, 60_000);
   scheduleRollover();
-}).catch(() => text('issue-message', 'Could not connect. Reopen Hacker News Reader from the Codex sidebar.'));
+}).catch(() => text('reader-status', 'Could not connect. Reopen Hacker News Reader from the Codex sidebar.'));

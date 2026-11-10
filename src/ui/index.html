@@ -11,12 +11,12 @@
     <header class="reader-header">
       <div class="header-line">
         <div class="brand"><span class="brand-icon" aria-hidden="true"><!-- reader icon --></span><h1>Hacker News Reader</h1></div>
+        <nav class="feed-switch" aria-label="Story feeds">
+          <button id="show-archive" type="button" aria-controls="archive-feed" aria-pressed="true">Archive</button>
+          <button id="show-today" type="button" aria-controls="today-feed" aria-pressed="false">Today <span class="live-label">Live</span></button>
+        </nav>
         <button id="open-settings" type="button" aria-controls="settings" aria-expanded="false" disabled>Summary prompt</button>
       </div>
-      <nav id="dates" class="dates" aria-label="Issue dates">
-        <div id="live-date" class="live-date"></div>
-        <div id="past-dates" class="past-dates"></div>
-      </nav>
       <section id="settings" class="settings" aria-labelledby="settings-label" hidden>
         <label id="settings-label" for="prompt">Summary prompt</label>
         <p class="muted">Include {article_url} and {discussion_url}. Changes apply to stories you open for the first time.</p>
@@ -28,18 +28,17 @@
         </div>
       </section>
     </header>
-    <div class="workspace">
+    <div id="workspace" class="workspace">
       <section id="issue-pane" class="list-pane" aria-label="Stories">
-        <div class="list-heading" id="issue-heading" hidden>
-          <h2 id="feed-label"></h2>
-          <p id="feed-range" class="muted"></p>
-        </div>
-        <p id="notice" class="notice" role="status" hidden></p>
-        <div id="issue-state" class="issue-state" role="status">
-          <p id="issue-message">Opening Hacker News Reader…</p>
-          <button id="retry-issue" type="button" hidden>Retry</button>
-        </div>
-        <ol id="stories" class="stories"></ol>
+        <p id="reader-status" class="issue-state" role="status">Opening Hacker News Reader…</p>
+        <section id="archive-feed" aria-labelledby="archive-title">
+          <div class="feed-heading"><h2 id="archive-title">Archive</h2><span class="feed-caption">Daily Top 10</span></div>
+          <div id="archive-issues"></div>
+        </section>
+        <section id="today-feed" aria-labelledby="today-title" hidden>
+          <div class="feed-heading"><h2 id="today-title">Today <span class="live-label">Live</span></h2><span class="feed-caption">Live Top 10</span></div>
+          <div id="today-issue" class="today-issue"></div>
+        </section>
       </section>
       <section id="welcome" class="welcome">
         <h2>Select a story</h2>

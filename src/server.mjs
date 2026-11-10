@@ -11,8 +11,8 @@ import { isDate } from './dates.mjs';
 import { fetchArchive, loadIssue } from './hn.mjs';
 import { ReaderStore, defaultPrompt } from './store.mjs';
 
-const version = '0.2.5';
-const ui = 'ui://hn-reader/v2.5.html';
+const version = '0.2.6';
+const ui = 'ui://hn-reader/v2.6.html';
 const mimeType = 'text/html;profile=mcp-app';
 const icon = readFileSync(join(__dirname, '../assets/hn.svg')).toString('base64');
 const server = new McpServer({
@@ -55,9 +55,12 @@ function appTool(name, title, inputSchema, handler, annotations = readOnly) {
   });
 }
 
-server.registerResource('hn-reader', ui, { mimeType }, async () => ({
-  contents: [{ uri: ui, mimeType, text: await readFile(join(__dirname, 'reader.html'), 'utf8') }],
-}));
+async function readReader(uri) {
+  return { contents: [{ uri: uri.href, mimeType, text: await readFile(join(__dirname, 'reader.html'), 'utf8') }] };
+}
+server.registerResource('hn-reader', ui, { mimeType }, readReader);
+// Existing chat cards may still request the previous resource URI.
+server.registerResource('hn-reader-v2.5', 'ui://hn-reader/v2.5.html', { mimeType }, readReader);
 
 server.registerTool('open_hn_reader', {
   title: 'Hacker News Reader',
