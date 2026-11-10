@@ -122,7 +122,8 @@ export class ReaderConversations {
       if (turn && ['completed', 'interrupted', 'failed'].includes(turn.status)) {
         this.store.bindTurn(run, turn.id);
         this.restoreItems(run.id, turn.items);
-        this.store.finish(run, turn.status, turn.error?.message ?? null);
+        // The history snapshot does not tell us when the recovered turn finished.
+        this.store.finish(run, turn.status, turn.error?.message ?? null, null);
         return;
       }
     }

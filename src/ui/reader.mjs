@@ -3,7 +3,7 @@ import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { displayDate, displayRange, moveDate, recentDates, utcDate } from '../dates.mjs';
 
-const app = new App({ name: 'Hacker News Reader', version: '0.2.14' });
+const app = new App({ name: 'Hacker News Reader', version: '0.2.16' });
 const el = (id) => document.getElementById(id);
 const listPane = el('issue-pane');
 const detail = el('detail');
@@ -12,8 +12,6 @@ const archiveList = el('archive-issues');
 const archiveEditions = new Map();
 const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'UTC' });
 const messages = el('messages');
-const activityPanel = el('summary-activity');
-const summaryActivity = { panel: activityPanel, list: activityPanel.querySelector('.progress-list') };
 const storyTitle = el('story-title');
 const sessionButton = el('open-session');
 const readButton = el('mark-read-state');
@@ -298,7 +296,6 @@ function showStory(current) {
   clearTimeout(pollTimer);
   if (view) view.messageNodes = [...messages.childNodes];
   messages.replaceChildren(...(current?.messageNodes ?? []));
-  activityPanel.open = false;
   view = current;
   el('workspace').toggleAttribute('data-detail-open', feeds[feed].detailOpen && Boolean(current));
   el('welcome').hidden = Boolean(current);
@@ -390,7 +387,7 @@ function renderMarkdown(body, markdown) {
 
 function renderConversation(current) {
   if (current !== view) return;
-  const renderKey = JSON.stringify([current.cursor, current.turns, current.progress]);
+  const renderKey = JSON.stringify([current.cursor, current.turns, current.progress, current.checking]);
   if (current.renderKey !== renderKey) {
     current.renderKey = renderKey;
     renderMessages(current);
@@ -398,27 +395,13 @@ function renderConversation(current) {
   const latest = current.turns.at(-1);
   const rendered = current.rendered.get(latest?.id);
   const running = latest?.status === 'running';
-  const summary = current.turns.findLast(({ kind }) => kind === 'summary');
-  const entries = current.progress?.filter(({ runId }) => runId === summary?.id) ?? [];
-  renderProgress(summaryActivity, entries, summary?.status === 'running');
   const error = current.connectionError || (!isFailed(latest) && current.error) || '';
   text('conversation-status', error);
   el('conversation-notice').hidden = !error;
   el('retry-connection').disabled = Boolean(current.pending);
   if (rendered) rendered.retry.disabled = Boolean(current.pending || current.openingSession || current.connectionError);
 
-  const status = el('summary-status');
-  const hasAnswer = rendered && !rendered.reply.hidden;
-  let stage = '';
-  if (!error) {
-    if (current.pending) stage = current.opened ? 'Loading summary…' : 'Opening story…';
-    else if (running) {
-      if (latest.kind !== 'summary') stage = 'Writing a reply…';
-      else stage = hasAnswer ? 'Writing the summary…' : 'Reading sources…';
-    } else if (current.checking && !hasAnswer) stage = 'Loading saved summary…';
-  }
-  setText(status, stage || (!error && !hasAnswer && latest?.status === 'completed' ? 'No response was returned.' : ''));
-  status.toggleAttribute('data-working', Boolean(stage));
+  text('summary-status', !error && !latest && current.pending ? 'Opening story…' : '');
   sessionButton.disabled = !current.threadId || current.pending || running || current.openingSession;
   sessionButton.title = running ? 'Available after Codex finishes.' : '';
   renderReadButton(current);
@@ -428,10 +411,58 @@ function isFailed(turn) {
   return turn?.status === 'failed' || turn?.status === 'interrupted';
 }
 
-function renderProgress(activity, entries, running) {
-  if (!entries.length || (activity.running && !running)) activity.panel.open = false;
-  activity.running = running;
-  activity.panel.hidden = !entries.length;
+function createActivity() {
+  const row = node('div', 'turn-activity');
+  const status = node('p', 'activity-status');
+  status.setAttribute('role', 'status');
+  const disclosure = node('details', 'activity-disclosure');
+  const control = node('summary', '');
+  const label = node('span', 'activity-label');
+  label.setAttribute('role', 'status');
+  const chevron = node('span', 'activity-chevron');
+  chevron.setAttribute('aria-hidden', 'true');
+  control.append(label, chevron);
+  const list = node('ul', 'progress-list');
+  disclosure.append(control, list);
+  disclosure.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && disclosure.open) {
+      event.stopPropagation();
+      disclosure.open = false;
+      control.focus({ preventScroll: true });
+    }
+  });
+  row.append(status, disclosure);
+  return { row, status, disclosure, label, list };
+}
+
+function activityStatus(turn, entries, hasAnswer, checking) {
+  if (turn.status === 'running') {
+    if (hasAnswer) return turn.kind === 'summary' ? 'Writing the summary…' : 'Writing a reply…';
+    const current = entries.findLast(({ kind }) => kind === 'note') ?? entries.at(-1);
+    return current?.text.trim() || 'Thinking…';
+  }
+  if (isFailed(turn)) return entries.length ? 'Activity' : '';
+  if (checking && !hasAnswer) return 'Loading saved summary…';
+  if (turn.status !== 'completed') return '';
+  if (!hasAnswer) return 'No response was returned.';
+  if (turn.durationMs == null) return 'Completed';
+  const seconds = Math.floor(turn.durationMs / 1000);
+  if (!seconds) return 'Worked for <1s';
+  if (seconds < 60) return `Worked for ${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  const remaining = seconds % 60;
+  return remaining ? `Worked for ${minutes}m ${remaining}s` : `Worked for ${minutes}m`;
+}
+
+function renderActivity(activity, turn, entries, hasAnswer, checking) {
+  const label = activityStatus(turn, entries, hasAnswer, checking);
+  const hasEntries = entries.length > 0;
+  activity.row.hidden = !label;
+  activity.status.hidden = hasEntries;
+  setText(activity.status, hasEntries ? '' : label);
+  activity.disclosure.hidden = !hasEntries;
+  if (!hasEntries) activity.disclosure.open = false;
+  setText(activity.label, hasEntries ? label : '');
   const key = JSON.stringify(entries);
   if (key === activity.key) return;
   activity.key = key;
@@ -446,6 +477,7 @@ function renderMessages(current) {
   }
   const progress = new Map();
   for (const entry of current.progress ?? []) {
+    if (!entry.text.trim()) continue;
     if (!progress.has(entry.runId)) progress.set(entry.runId, []);
     progress.get(entry.runId).push(entry);
   }
@@ -468,23 +500,19 @@ function renderMessages(current) {
         updateConversation(current, 'retry_hn_turn', { failedId: turn.id, requestId: crypto.randomUUID() });
       });
       notice.append(error, retry);
-      let activity;
       if (!summary) {
-        const panel = node('details', 'turn-activity');
-        const list = node('ul', 'progress-list');
-        panel.append(node('summary', '', 'Activity'), list);
         section.classList.add('followup');
-        section.append(node('h3', 'followup-heading', turn.prompt), panel);
-        activity = { panel, list };
+        section.append(node('h3', 'followup-heading', turn.prompt));
       }
-      section.append(notice, reply);
+      const activity = createActivity();
+      section.append(activity.row, notice, reply);
       messages.append(section);
       rendered = { section, reply, notice, error, retry, parts: new Map(), activity };
       current.rendered.set(turn.id, rendered);
     }
     const parts = outputs.get(turn.id);
     const hasAnswer = [...(parts?.values() ?? [])].some((value) => value.trim());
-    if (rendered.activity) renderProgress(rendered.activity, progress.get(turn.id) ?? [], turn.status === 'running');
+    renderActivity(rendered.activity, turn, progress.get(turn.id) ?? [], hasAnswer, current.checking && turn === latest);
     rendered.reply.hidden = !hasAnswer;
     for (const [key, part] of rendered.parts) {
       if (parts?.has(key)) continue;

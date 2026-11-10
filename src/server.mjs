@@ -11,8 +11,8 @@ import { isDate } from './dates.mjs';
 import { fetchArchive, loadIssue } from './hn.mjs';
 import { ReaderStore, defaultPrompt } from './store.mjs';
 
-const version = '0.2.14';
-const ui = 'ui://hn-reader/v2.14.html';
+const version = '0.2.16';
+const ui = 'ui://hn-reader/v2.16.html';
 const mimeType = 'text/html;profile=mcp-app';
 const icon = readFileSync(join(__dirname, '../assets/hn.svg')).toString('base64');
 const server = new McpServer({
@@ -69,6 +69,8 @@ server.registerResource('hn-reader-v2.10', 'ui://hn-reader/v2.10.html', { mimeTy
 server.registerResource('hn-reader-v2.11', 'ui://hn-reader/v2.11.html', { mimeType }, readReader);
 server.registerResource('hn-reader-v2.12', 'ui://hn-reader/v2.12.html', { mimeType }, readReader);
 server.registerResource('hn-reader-v2.13', 'ui://hn-reader/v2.13.html', { mimeType }, readReader);
+server.registerResource('hn-reader-v2.14', 'ui://hn-reader/v2.14.html', { mimeType }, readReader);
+server.registerResource('hn-reader-v2.15', 'ui://hn-reader/v2.15.html', { mimeType }, readReader);
 
 server.registerTool('open_hn_reader', {
   title: 'Hacker News Reader',
