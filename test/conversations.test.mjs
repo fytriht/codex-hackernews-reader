@@ -59,9 +59,13 @@ test('opening a story twice starts one summary, which streams deltas and reconci
       onEvent('turn/started', { turn: { id: `turn-${run.kind}` } });
       const note = { id: 'note', type: 'agentMessage', phase: 'commentary' };
       const web = { id: 'web', type: 'mcpToolCall', tool: 'search_service.web_run' };
+      const search = { id: 'search', type: 'webSearch', query: '', action: null };
       onEvent('item/started', { item: note });
       onEvent('item/agentMessage/delta', { itemId: note.id, delta: '正在读取' });
       onEvent('item/agentMessage/delta', { itemId: note.id, delta: '两处来源' });
+      onEvent('item/started', { item: search });
+      onEvent('item/completed', { item: { ...search, action: { type: 'search', query: 'original article' } } });
+      onEvent('item/started', { item: { ...search, id: 'discussion-search', query: 'Hacker News discussion' } });
       onEvent('item/started', { item: web });
       onEvent('item/reasoning/textDelta', { itemId: 'reasoning', delta: 'raw reasoning' });
       onEvent('item/reasoning/summaryTextDelta', { itemId: 'reasoning', summaryIndex: 0, delta: '核对来源' });
@@ -79,13 +83,16 @@ test('opening a story twice starts one summary, which streams deltas and reconci
   const partial = reader.read(story.id, 0);
   assert.deepEqual(partial.events.map(({ kind, text }) => [kind, text]), [['delta', '部分输出']]);
   assert.deepEqual(partial.progress.map(({ kind, text }) => [kind, text]), [
-    ['note', '正在读取两处来源'], ['activity', 'Reading the web…'], ['note', '核对来源'],
+    ['note', '正在读取两处来源'], ['activity', 'Search original article'], ['activity', 'Search Hacker News discussion'],
+    ['activity', 'search_service.web_run'], ['note', '核对来源'],
   ]);
   release();
   await reader.tasks.get(story.id);
   const final = reader.read(story.id, partial.cursor);
   assert.deepEqual(final.events.map(({ kind, text }) => [kind, text]), [['final', '最终文本']]);
-  assert.deepEqual(final.progress.map(({ text }) => text), ['正在读取两处来源。', 'Web request finished', '核对来源']);
+  assert.deepEqual(final.progress.map(({ text }) => text), [
+    '正在读取两处来源。', 'Search original article', 'Search Hacker News discussion', 'search_service.web_run', '核对来源',
+  ]);
   assert.deepEqual(started.map(([id, kind]) => [id, kind]), [['thread-42', 'summary']]);
 });
 

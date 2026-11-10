@@ -4,13 +4,17 @@ import { openCodexSession } from './codex.mjs';
 const isCommentary = (item) => item.type === 'agentMessage' && item.phase === 'commentary';
 const isAnswer = (item) => item.type === 'agentMessage' && !isCommentary(item);
 
-function activityLabel(item, finished) {
-  if (item.type === 'webSearch' || (item.type === 'mcpToolCall' && /(?:^|[.])web_(?:run|search)$/.test(item.tool))) {
-    return finished ? 'Web request finished' : 'Reading the web…';
+function activityLabel(item) {
+  if (item.type === 'webSearch') {
+    const { action } = item;
+    if (action?.type === 'openPage') return action.url ? `Open ${action.url}` : 'Open page';
+    if (action?.type === 'findInPage') return action.pattern ? `Find ${action.pattern} in page` : 'Find in page';
+    const query = action?.queries?.filter(Boolean).join(', ') || action?.query || item.query;
+    return query ? `Search ${query}` : 'Search the web';
   }
-  if (item.type === 'commandExecution') return finished ? 'Command finished' : 'Running a command…';
+  if (item.type === 'commandExecution') return 'Run command';
   if (item.type === 'mcpToolCall' || item.type === 'dynamicToolCall') {
-    return finished ? 'Tool call finished' : 'Using a tool…';
+    return item.tool || 'Call tool';
   }
 }
 
@@ -105,7 +109,7 @@ export class ReaderConversations {
         this.store.recordProgress(runId, `${item.id}/${index}`, 'note', summary);
       }
     } else {
-      const label = activityLabel(item, finished);
+      const label = activityLabel(item);
       if (label) this.store.recordProgress(runId, item.id, 'activity', label);
     }
   }

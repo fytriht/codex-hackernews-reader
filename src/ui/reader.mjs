@@ -415,58 +415,40 @@ function createActivity() {
   const row = node('div', 'turn-activity');
   const status = node('p', 'activity-status');
   status.setAttribute('role', 'status');
-  const disclosure = node('details', 'activity-disclosure');
-  const control = node('summary', '');
-  const label = node('span', 'activity-label');
-  label.setAttribute('role', 'status');
-  const chevron = node('span', 'activity-chevron');
-  chevron.setAttribute('aria-hidden', 'true');
-  control.append(label, chevron);
-  const list = node('ul', 'progress-list');
-  disclosure.append(control, list);
-  disclosure.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && disclosure.open) {
-      event.stopPropagation();
-      disclosure.open = false;
-      control.focus({ preventScroll: true });
-    }
-  });
-  row.append(status, disclosure);
-  return { row, status, disclosure, label, list };
+  const list = node('ol', 'progress-list');
+  list.setAttribute('role', 'list');
+  list.setAttribute('aria-label', 'Codex activity');
+  list.setAttribute('aria-live', 'polite');
+  row.append(status, list);
+  return { row, status, list };
 }
 
-function activityStatus(turn, entries, hasAnswer, checking) {
-  if (turn.status === 'running') {
-    if (hasAnswer) return turn.kind === 'summary' ? 'Writing the summary…' : 'Writing a reply…';
-    const current = entries.findLast(({ kind }) => kind === 'note') ?? entries.at(-1);
-    return current?.text.trim() || 'Thinking…';
+function renderActivity({ row, status, list }, turn, entries, hasAnswer, checking) {
+  const running = turn.status === 'running';
+  const showTrace = !hasAnswer && running && entries.length > 0;
+  let label = '';
+  if (!hasAnswer && !showTrace && !isFailed(turn)) {
+    if (running) label = 'Thinking…';
+    else if (checking) label = 'Loading saved summary…';
+    else if (turn.status === 'completed') label = 'No response was returned.';
   }
-  if (isFailed(turn)) return entries.length ? 'Activity' : '';
-  if (checking && !hasAnswer) return 'Loading saved summary…';
-  if (turn.status !== 'completed') return '';
-  if (!hasAnswer) return 'No response was returned.';
-  if (turn.durationMs == null) return 'Completed';
-  const seconds = Math.floor(turn.durationMs / 1000);
-  if (!seconds) return 'Worked for <1s';
-  if (seconds < 60) return `Worked for ${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  const remaining = seconds % 60;
-  return remaining ? `Worked for ${minutes}m ${remaining}s` : `Worked for ${minutes}m`;
-}
+  row.hidden = !label && !showTrace;
+  status.hidden = !label;
+  setText(status, label);
+  list.hidden = !showTrace;
+  if (!showTrace) return;
 
-function renderActivity(activity, turn, entries, hasAnswer, checking) {
-  const label = activityStatus(turn, entries, hasAnswer, checking);
-  const hasEntries = entries.length > 0;
-  activity.row.hidden = !label;
-  activity.status.hidden = hasEntries;
-  setText(activity.status, hasEntries ? '' : label);
-  activity.disclosure.hidden = !hasEntries;
-  if (!hasEntries) activity.disclosure.open = false;
-  setText(activity.label, hasEntries ? label : '');
-  const key = JSON.stringify(entries);
-  if (key === activity.key) return;
-  activity.key = key;
-  activity.list.replaceChildren(...entries.map(({ text }) => node('li', '', text)));
+  const follow = list.scrollHeight - list.clientHeight - list.scrollTop < 2;
+  for (const [index, { kind, text }] of entries.entries()) {
+    const item = list.children[index];
+    if (!item) list.append(node('li', kind, text));
+    else {
+      item.className = kind;
+      setText(item, text);
+    }
+  }
+  while (list.children.length > entries.length) list.lastElementChild.remove();
+  if (follow) list.scrollTop = list.scrollHeight;
 }
 
 function renderMessages(current) {
