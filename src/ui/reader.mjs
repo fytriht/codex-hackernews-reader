@@ -5,7 +5,7 @@ import remend from 'remend';
 import { createSmoothStream, createSourceSync } from 'smooth-stream-text';
 import { displayDate, displayRange, moveDate, recentDates, utcDate } from '../dates.mjs';
 
-const app = new App({ name: 'Hacker News Reader', version: '0.2.16' });
+const app = new App({ name: 'Hacker News Reader', version: '0.2.17' });
 const replyMarkdown = new Marked({
   tokenizer: {
     emStrong(source) {
@@ -706,28 +706,66 @@ sessionButton.addEventListener('click', async () => {
 });
 
 const settings = el('settings');
+const settingsButton = el('open-settings');
 const prompt = el('prompt');
+let settingsBusy = false;
+let promptLoaded = false;
+
 function busySettings(busy) {
-  el('save-prompt').disabled = busy;
+  settingsBusy = busy;
+  prompt.readOnly = busy || !promptLoaded;
+  el('save-prompt').disabled = prompt.readOnly;
   el('reset-prompt').disabled = busy;
 }
-el('open-settings').addEventListener('click', async () => {
-  settings.hidden = !settings.hidden;
-  el('open-settings').setAttribute('aria-expanded', String(!settings.hidden));
-  if (settings.hidden) return;
+
+function closeSettings(restoreFocus = true) {
+  settings.hidden = true;
+  settingsButton.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) settingsButton.focus({ preventScroll: true });
+}
+
+settingsButton.addEventListener('click', async () => {
+  if (!settings.hidden) {
+    closeSettings();
+    return;
+  }
+  settings.hidden = false;
+  settingsButton.setAttribute('aria-expanded', 'true');
+  prompt.focus({ preventScroll: true });
+  if (settingsBusy) return;
+
+  promptLoaded = false;
+  prompt.value = '';
   busySettings(true);
   text('settings-status', 'Loading…');
   try {
     prompt.value = (await call('get_hn_reader_settings')).prompt;
+    promptLoaded = true;
     text('settings-status', '');
-    if (!settings.hidden) prompt.focus();
   } catch (error) { text('settings-status', error.message); }
   finally { busySettings(false); }
 });
+
+el('close-settings').addEventListener('click', () => closeSettings());
+document.addEventListener('pointerdown', (event) => {
+  if (!settings.hidden && !settings.contains(event.target) && !settingsButton.contains(event.target)) {
+    closeSettings(false);
+  }
+});
+document.addEventListener('keydown', (event) => {
+  if (settings.hidden || event.key !== 'Escape' || event.isComposing) return;
+  event.preventDefault();
+  event.stopPropagation();
+  closeSettings();
+});
+
 async function savePrompt(value) {
+  if (settingsBusy || (value !== null && !promptLoaded)) return;
   busySettings(true);
+  text('settings-status', value === null ? 'Restoring…' : 'Saving…');
   try {
     prompt.value = (await call('set_hn_summary_prompt', { prompt: value })).prompt;
+    promptLoaded = true;
     text('settings-status', value === null ? 'Default prompt restored.' : 'Saved.');
   } catch (error) { text('settings-status', error.message); }
   finally { busySettings(false); }
@@ -767,7 +805,7 @@ function scheduleRollover() {
 app.onhostcontextchanged = setTheme;
 app.connect().then(() => {
   setTheme(app.getHostContext());
-  el('open-settings').disabled = false;
+  settingsButton.disabled = false;
   el('reader-status').hidden = true;
   loadDate(null);
   prefetchDates();
