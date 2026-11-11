@@ -98,7 +98,7 @@ h1 { font-size: 17px; font-weight: 650; line-height: 1.2; letter-spacing: -.025e
 .edition-toggle[aria-expanded="true"] .edition-chevron { transform: translateY(-2px) rotate(45deg); }
 .edition-label { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
 .edition-label .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.edition-date { flex: none; font-size: 13px; font-weight: 610; font-variant-numeric: tabular-nums; }
+.edition-date { flex: none; font-size: 13px; font-variant-numeric: tabular-nums; }
 .edition-status { display: flex; align-items: center; color: var(--muted); font-size: 11px; white-space: nowrap; }
 .edition-status .status-dot:not(.unread-dot) { display: none; }
 .edition-range { padding: 8px 16px 3px; font-size: 11px; font-variant-numeric: tabular-nums; }
