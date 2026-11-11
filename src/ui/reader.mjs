@@ -1,6 +1,8 @@
 import { App } from '@modelcontextprotocol/ext-apps';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
+import remend from 'remend';
+import { createSmoothStream, createSourceSync } from 'smooth-stream-text';
 import { displayDate, displayRange, moveDate, recentDates, utcDate } from '../dates.mjs';
 
 const app = new App({ name: 'Hacker News Reader', version: '0.2.16' });
@@ -28,6 +30,20 @@ const feeds = {
 let feed = 'archive';
 let view;
 let pollTimer;
+const replyPacing = {
+  targetLatencyMs: 300,
+  idleGraceMs: 400,
+  maxCharsPerSecond: 240,
+  maxLatencyMs: 8_000,
+  boundary(source, end) {
+    // Let Remend preview the content, but keep bare Markdown delimiters off screen.
+    const marker = source[end - 1];
+    if (marker && '*_`~'.includes(marker)) {
+      while (source[end - 1] === marker) end--;
+    }
+    return end;
+  },
+};
 
 function node(tag, className, content) {
   const element = document.createElement(tag);
@@ -294,7 +310,12 @@ async function changeRead(current, read) {
 
 function showStory(current) {
   clearTimeout(pollTimer);
-  if (view) view.messageNodes = [...messages.childNodes];
+  if (view) {
+    for (const { parts } of view.rendered.values()) {
+      for (const part of parts.values()) part.stream?.flush();
+    }
+    view.messageNodes = [...messages.childNodes];
+  }
   messages.replaceChildren(...(current?.messageNodes ?? []));
   view = current;
   el('workspace').toggleAttribute('data-detail-open', feeds[feed].detailOpen && Boolean(current));
@@ -353,12 +374,14 @@ function applyConversation(current, data, reset = false) {
     if (event.kind === 'remove') current.parts.delete(key);
     else {
       const previous = event.kind === 'delta' ? current.parts.get(key)?.text ?? '' : '';
-      current.parts.set(key, { runId: event.runId, text: previous + event.text });
+      current.parts.set(key, { runId: event.runId, text: previous + event.text, final: event.kind === 'final' });
     }
   }
   current.cursor = data.cursor;
   current.threadId = data.threadId;
   current.turns = data.turns;
+  const latest = data.turns.at(-1);
+  if (latest?.status === 'running') current.activeRunId = latest.id;
   current.progress = data.progress ?? [];
   current.error = data.error;
   current.checking = data.checking;
@@ -383,6 +406,44 @@ function renderMarkdown(body, markdown) {
     else if (!previous[index].isEqualNode(block)) previous[index].replaceWith(block);
   }
   for (const leftover of previous.slice(blocks.length)) leftover.remove();
+}
+
+function setPartMarkdown(part, markdown) {
+  if (part.markdown === markdown) return;
+  renderMarkdown(part.body, markdown);
+  part.markdown = markdown;
+}
+
+function renderReplyPart(rendered, part, markdown, done, animate) {
+  if (animate && !part.stream) {
+    part.stream = createSmoothStream(replyPacing);
+    part.sync = createSourceSync(part.stream);
+    part.stream.subscribe(({ text, phase }) => {
+      setPartMarkdown(part, phase === 'done' ? text : remend(text, { linkMode: 'text-only' }));
+      if (rendered.reply.hidden && part.markdown.trim()) {
+        rendered.activity.row.hidden = true;
+        rendered.reply.hidden = false;
+      }
+      if (phase === 'done') {
+        part.stream.destroy();
+        part.stream = undefined;
+        part.sync = undefined;
+      }
+    });
+    // A new reply may arrive as a single final event between polls.
+    part.sync.apply(markdown, false);
+  }
+  if (!part.stream) {
+    setPartMarkdown(part, markdown);
+    return;
+  }
+  const { cursor, phase } = part.stream.getState();
+  if (done && phase === 'streaming') {
+    // Give a large final batch enough time to drain before the library's deadline.
+    const drainMs = (markdown.length - cursor) * 1_000 / replyPacing.maxCharsPerSecond;
+    part.stream.setOptions({ settleMs: Math.max(400, drainMs) });
+  }
+  part.sync.apply(markdown, done);
 }
 
 function renderConversation(current) {
@@ -455,7 +516,7 @@ function renderMessages(current) {
   const outputs = new Map();
   for (const [key, part] of current.parts) {
     if (!outputs.has(part.runId)) outputs.set(part.runId, new Map());
-    outputs.get(part.runId).set(key, part.text);
+    outputs.get(part.runId).set(key, part);
   }
   const progress = new Map();
   for (const entry of current.progress ?? []) {
@@ -493,32 +554,34 @@ function renderMessages(current) {
       current.rendered.set(turn.id, rendered);
     }
     const parts = outputs.get(turn.id);
-    const hasAnswer = [...(parts?.values() ?? [])].some((value) => value.trim());
-    renderActivity(rendered.activity, turn, progress.get(turn.id) ?? [], hasAnswer, current.checking && turn === latest);
-    rendered.reply.hidden = !hasAnswer;
     for (const [key, part] of rendered.parts) {
       if (parts?.has(key)) continue;
+      part.stream?.destroy();
       part.body.remove();
       rendered.parts.delete(key);
     }
-    for (const [key, markdown] of parts ?? []) {
+    for (const [key, output] of parts ?? []) {
       let part = rendered.parts.get(key);
+      const done = turn.status !== 'running' || output.final;
+      const animate = !done || (!part && current.activeRunId === turn.id && !isFailed(turn));
       if (!part) {
-        part = { body: node('div', 'reply-body') };
+        part = { body: node('div', 'reply-body'), markdown: '' };
         rendered.reply.append(part.body);
         rendered.parts.set(key, part);
       }
-      if (markdown !== part.markdown) {
-        renderMarkdown(part.body, markdown);
-        part.markdown = markdown;
-      }
+      renderReplyPart(rendered, part, output.text, done, animate);
     }
+    const hasVisibleAnswer = [...rendered.parts.values()].some((part) => part.markdown.trim());
+    const hasPendingAnswer = turn.status === 'completed' && [...(parts?.values() ?? [])].some(({ text }) => text.trim());
+    renderActivity(rendered.activity, turn, progress.get(turn.id) ?? [], hasVisibleAnswer || hasPendingAnswer, current.checking && turn === latest);
+    rendered.reply.hidden = !hasVisibleAnswer;
     rendered.notice.hidden = !isFailed(turn);
     if (!rendered.notice.hidden) setText(rendered.error, turn.error || 'This response was interrupted.');
   }
   const turnIds = new Set(turns.map(({ id }) => id));
   for (const [id, rendered] of current.rendered) {
     if (turnIds.has(id)) continue;
+    for (const part of rendered.parts.values()) part.stream?.destroy();
     rendered.section.remove();
     current.rendered.delete(id);
   }
