@@ -140,7 +140,7 @@ h1 { font-size: 17px; font-weight: 650; line-height: 1.2; letter-spacing: -.025e
   padding: clamp(24px, 4.6cqw, 44px) var(--reading-gutter) 40px;
 }
 .story-header { grid-area: title; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
-#story-title { max-inline-size: 610px; font-size: clamp(25px, 4cqw, 34px); font-weight: 630; line-height: 1.13; letter-spacing: -.035em; text-wrap: pretty; overflow-wrap: anywhere; }
+#story-title { font-size: clamp(25px, 4cqw, 34px); font-weight: 630; line-height: 1.13; letter-spacing: -.035em; text-wrap: pretty; overflow-wrap: anywhere; }
 .story-meta { margin-top: 9px; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
 .story-actions { grid-area: actions; display: flex; flex-wrap: wrap; align-items: start; gap: 4px 7px; }
 .story-action {
