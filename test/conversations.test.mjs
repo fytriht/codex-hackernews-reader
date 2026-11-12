@@ -113,6 +113,7 @@ test('an expired run restores a completed turn instead of generating another one
   const restored = reader.read(story.id, 0);
   assert.equal(restored.threadId, 'thread-42');
   assert.equal(restored.turns[0].status, 'completed');
+  assert.equal(restored.turns[0].completedAt, null);
   assert.equal(restored.events[0].text, '已完成');
   assert.deepEqual(restored.progress.map(({ text }) => text), ['核对来源']);
 });
@@ -185,12 +186,18 @@ test('regenerating resends the original prompt in a new session and hides the pr
 
 test('the original Desktop session opens only after the writer releases it', async (t) => {
   const store = setup(t);
+  const finishedAt = Date.parse('2026-11-12T06:32:00Z');
+  let now = finishedAt - 1_000;
+  t.mock.method(Date, 'now', () => now);
   const writerStopped = Promise.withResolvers();
   const releasing = Promise.withResolvers();
   t.after(() => writerStopped.resolve());
   const reader = new ReaderConversations(store, {}, () => ({
     newThread: async () => requestId,
-    run: async () => ({ id: 'turn-42', status: 'completed', items: [] }),
+    run: async () => {
+      now = finishedAt;
+      return { id: 'turn-42', status: 'completed', items: [] };
+    },
     release: () => {
       releasing.resolve();
       return writerStopped.promise;
@@ -200,8 +207,11 @@ test('the original Desktop session opens only after the writer releases it', asy
   await releasing.promise;
   const launch = async (threadId) => assert.equal(threadId, requestId);
   await assert.rejects(reader.openSession(story.id, launch), /Wait for Codex to finish/);
+  assert.equal(reader.read(story.id).turns[0].completedAt, null);
+  now += 3_000;
   writerStopped.resolve();
   await reader.tasks.get(story.id);
+  assert.equal(reader.read(story.id).turns[0].completedAt, finishedAt);
   await reader.openSession(story.id, launch);
 });
 

@@ -222,7 +222,8 @@ export class ReaderStore {
     return this.transaction(() => {
       const story = this.story(id);
       const start = this.sessionStartRow(id);
-      const turns = this.db.prepare(`SELECT id, kind, prompt, status, error, duration_ms AS durationMs FROM runs
+      const turns = this.db.prepare(`SELECT id, kind, prompt, status, error, duration_ms AS durationMs,
+        CASE WHEN status = 'completed' THEN started_at + duration_ms END AS completedAt FROM runs
         WHERE story_id = ? AND rowid >= ? ORDER BY rowid`).all(id, start);
       const events = this.db.prepare(`SELECT seq, run_id AS runId, item_id AS itemId, events.kind, text FROM events
         JOIN runs ON events.run_id = runs.id WHERE runs.story_id = ? AND runs.rowid >= ? AND seq > ? ORDER BY seq`).all(id, start, after);

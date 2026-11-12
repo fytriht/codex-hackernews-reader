@@ -142,7 +142,13 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
 }
 .story-header { grid-area: title; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
 #story-title { font-size: clamp(25px, 4cqw, 34px); font-weight: var(--weight-semibold); line-height: 1.13; letter-spacing: -.035em; text-wrap: pretty; overflow-wrap: anywhere; }
-.story-meta { margin-top: 9px; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.story-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 9px; margin-top: 9px; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.summary-generated { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 5px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.summary-generated-separator { margin-inline-end: 4px; }
+@container story-detail (width < 510px) {
+  .summary-generated { flex-basis: 100%; }
+  .summary-generated-separator { display: none; }
+}
 .story-actions { grid-area: actions; display: flex; flex-wrap: wrap; align-items: start; gap: 4px 7px; }
 .story-action {
   display: inline-flex;
@@ -169,7 +175,7 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
 .back-to-stories:hover { color: var(--text); }
 .inline-feedback { padding: 4px 8px; max-width: 30ch; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .inline-feedback:empty, .summary-status:empty, .messages:empty { display: none; }
-.summary-content { grid-area: summary; min-width: 0; }
+.summary-content { --summary-line-height: 26px; grid-area: summary; min-width: 0; }
 .summary-status { color: var(--muted); font-size: 13px; }
 .summary-content > .notice:not([hidden]) + .messages:not(:empty) { margin-top: 12px; }
 .messages { display: grid; gap: 24px; }
@@ -179,8 +185,8 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
 .notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border: 1px solid var(--line); border-inline-start: 3px solid var(--accent); border-radius: 7px; background: var(--surface); font-size: 13px; overflow-wrap: anywhere; }
 .notice p { flex: 1 1 15ch; }
 .notice button { background: var(--background); font-size: 12px; }
-.turn-activity { color: var(--muted); font-size: 13px; min-width: 0; }
-.activity-status { padding: 4px 0; overflow-wrap: anywhere; }
+.turn-activity { color: var(--muted); font-size: 13px; line-height: var(--summary-line-height); min-width: 0; }
+.activity-status { overflow-wrap: anywhere; }
 .progress-list {
   margin: 0;
   padding: 0 8px 0 3px;
@@ -191,13 +197,13 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.progress-list li { position: relative; padding: 3px 0 3px 12px; border-inline-start: 1px solid var(--line); }
+.progress-list li { position: relative; padding-inline-start: 12px; border-inline-start: 1px solid var(--line); }
 .progress-list li::before { content: ''; position: absolute; inset: .85em auto auto -3px; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .progress-list .activity { font-weight: var(--weight-medium); }
 .assistant-message { min-width: 0; }
 .reply-body {
   --reply-block-gap: 12px;
-  font: var(--weight-regular) 15px/1.74 system-ui, sans-serif;
+  font: var(--weight-regular) 15px/var(--summary-line-height) system-ui, sans-serif;
   overflow-wrap: anywhere;
 }
 .reply-body + .reply-body { margin-block-start: var(--reply-block-gap); }
@@ -226,6 +232,8 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
       /* Equal side tracks keep the reading column centered in the pane. */
       grid-template-columns: minmax(var(--story-actions-width), 1fr) minmax(0, var(--reading-width)) minmax(var(--story-actions-width), 1fr);
       grid-template-areas: ". title actions" ". summary actions";
+      /* The spanning action rail can add height to the summary row only. */
+      grid-template-rows: max-content 1fr;
       gap: 22px clamp(16px, 1.8cqw, 24px);
       padding-inline: 16px;
     }

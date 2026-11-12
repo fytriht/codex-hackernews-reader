@@ -65,7 +65,14 @@
         <div class="story-layout">
           <header class="story-header">
             <h2 id="story-title" tabindex="-1"></h2>
-            <p id="story-meta" class="story-meta"></p>
+            <p class="story-meta">
+              <span id="story-meta"></span>
+              <span id="summary-generated" class="summary-generated" hidden>
+                <span class="summary-generated-separator" aria-hidden="true">·</span>
+                <span>Summary generated</span>
+                <time id="summary-generated-at" title="UTC+8"></time>
+              </span>
+            </p>
           </header>
           <aside class="story-actions" aria-label="Story actions">
             <span id="session-action">

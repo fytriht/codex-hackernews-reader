@@ -148,13 +148,15 @@ export class ReaderConversations {
     const writer = this.createWriter();
     this.writers.add(writer);
     let turn;
+    let finishedAt;
     try {
       turn = await this.generateTurn(run, writer);
+      finishedAt = Date.now();
     } finally {
       await writer.release();
       this.writers.delete(writer);
     }
-    this.store.finish(run, turn.status, turn.error?.message ?? null);
+    this.store.finish(run, turn.status, turn.error?.message ?? null, finishedAt);
   }
 
   async generateTurn(run, writer) {

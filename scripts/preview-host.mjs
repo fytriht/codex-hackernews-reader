@@ -23,6 +23,7 @@ const summary = [
 const defaultPrompt = '请阅读 {article_url} 和 {discussion_url}，用简体中文总结原文与 Hacker News 讨论。区分原文结论和评论者观点，附上关键来源链接，并说明哪些来源无法读取。提到 Hacker News 时使用全称。';
 const reads = new Map();
 const regenerations = new Map();
+const sampleCompletedAt = Date.now() - 15 * 60_000;
 let sequence = 1;
 let prompt = defaultPrompt;
 
@@ -50,7 +51,10 @@ function conversation(storyId, after = 0) {
   return {
     cursor: running ? after : Math.max(after, seq),
     threadId: `preview-${storyId}-${id}`,
-    turns: [{ id, kind: 'summary', status: running ? 'running' : 'completed' }],
+    turns: [{
+      id, kind: 'summary', status: running ? 'running' : 'completed',
+      completedAt: running ? null : run?.readyAt ?? sampleCompletedAt,
+    }],
     events: !running && after < seq ? [{ seq, kind: 'final', runId: id, itemId: 'message', text }] : [],
   };
 }

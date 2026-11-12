@@ -14,8 +14,12 @@ const narrow = window.matchMedia('(max-width: 640px)');
 const archiveList = el('archive-issues');
 const archiveEditions = new Map();
 const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'UTC' });
+const summaryDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'Asia/Shanghai' });
+const summaryTime = new Intl.DateTimeFormat('en-US', { timeStyle: 'short', hourCycle: 'h23', timeZone: 'Asia/Shanghai' });
 const messages = el('messages');
 const storyTitle = el('story-title');
+const summaryGenerated = el('summary-generated');
+const summaryGeneratedAt = el('summary-generated-at');
 const sessionAction = el('session-action');
 const sessionButton = el('open-session');
 const regenerateButton = el('regenerate-summary');
@@ -446,8 +450,22 @@ function renderReplyPart(rendered, part, markdown, done, animate) {
   part.sync.apply(markdown, done);
 }
 
+function renderSummaryTime(current) {
+  const { id, completedAt } = current.turns.findLast((turn) => turn.kind === 'summary') ?? {};
+  const hasTimestamp = Number.isFinite(completedAt) &&
+    [...current.parts.values()].some((part) => part.runId === id && part.text.trim());
+  summaryGenerated.hidden = !hasTimestamp;
+  if (!hasTimestamp) return;
+  const date = new Date(completedAt);
+  const iso = date.toISOString();
+  if (summaryGeneratedAt.dateTime === iso) return;
+  summaryGeneratedAt.dateTime = iso;
+  setText(summaryGeneratedAt, `${summaryDate.format(date)} at ${summaryTime.format(date)}`);
+}
+
 function renderConversation(current) {
   if (current !== view) return;
+  renderSummaryTime(current);
   const renderKey = JSON.stringify([current.cursor, current.turns, current.progress, current.checking]);
   if (current.renderKey !== renderKey) {
     current.renderKey = renderKey;
@@ -492,12 +510,12 @@ function createActivity() {
   return { row, status, list };
 }
 
-function renderActivity({ row, status, list }, turn, entries, hasAnswer, checking) {
-  const running = turn.status === 'running';
-  const showTrace = !hasAnswer && running && entries.length > 0;
+function renderActivity({ row, status, list }, turn, entries, { hasAnswer, hasPendingAnswer, checking }) {
+  const waitingForAnswer = turn.status === 'running' || hasPendingAnswer;
+  const showTrace = !hasAnswer && waitingForAnswer && entries.length > 0;
   let label = '';
   if (!hasAnswer && !showTrace && !isFailed(turn)) {
-    if (running) label = 'Thinking…';
+    if (waitingForAnswer) label = 'Thinking…';
     else if (checking) label = 'Loading saved summary…';
     else if (turn.status === 'completed') label = 'No response was returned.';
   }
@@ -581,7 +599,11 @@ function renderMessages(current) {
     }
     const hasVisibleAnswer = [...rendered.parts.values()].some((part) => part.markdown.trim());
     const hasPendingAnswer = turn.status === 'completed' && [...(parts?.values() ?? [])].some(({ text }) => text.trim());
-    renderActivity(rendered.activity, turn, progress.get(turn.id) ?? [], hasVisibleAnswer || hasPendingAnswer, current.checking && turn === latest);
+    renderActivity(rendered.activity, turn, progress.get(turn.id) ?? [], {
+      hasAnswer: hasVisibleAnswer,
+      hasPendingAnswer,
+      checking: current.checking && turn === latest,
+    });
     rendered.reply.hidden = !hasVisibleAnswer;
     rendered.notice.hidden = !isFailed(turn);
     if (!rendered.notice.hidden) setText(rendered.error, turn.error || 'This response was interrupted.');
