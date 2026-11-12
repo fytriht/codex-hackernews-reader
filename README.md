@@ -15,6 +15,12 @@ codex plugin add hn-reader@hn-reader-local
 
 重新打开 Codex Desktop，在侧栏找 **Hacker News Reader**。也可以在桌面端的插件目录选择 **Hacker News Reader Local** 并安装。宿主需支持 MCP Apps 的全局入口；聊天旁的阅读面板使用同一个插件界面。更新插件时重新构建，并在插件目录重新安装以更新本地副本。
 
+## 浏览器预览
+
+安装依赖后，在仓库根目录运行 `npm run dev`。命令会构建阅读器、启动本地服务，并在交互式终端中打开浏览器。也可以直接访问 [http://127.0.0.1:5173/](http://127.0.0.1:5173/)，加上 `?theme=dark` 可预览深色模式。
+
+预览使用样例榜单和摘要，已读状态和提示词修改保存在当前页面内。修改前端代码后，按 `Ctrl+C` 停止服务，再运行 `npm run dev`。
+
 ## 榜单和会话
 
 - 榜单沿用 [Hacker News 归档](https://news.ycombinator.com/front) 的顺序，按 UTC 日期归档，并在界面显示 UTC+8 时间范围。默认进入 **Archive**，最近七期各自开合：有未读的榜单默认展开，展开后显示完整榜单；读完正在看的那期时，切到别期文章后才会自动收起，手动开合优先。
