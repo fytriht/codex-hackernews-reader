@@ -82,7 +82,7 @@ h1 { font-size: 17px; font-weight: 650; line-height: 1.2; letter-spacing: -.025e
 .list-pane, .detail { min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
 .list-pane { container-type: size; border-right: 1px solid var(--line); background: var(--list-background); }
 #archive-issues, .today-issue { padding-bottom: 28px; }
-#archive-issues { --edition-height: 24px; }
+#archive-issues { --edition-height: 26px; }
 /* The headings share the archive as their sticky containing block. */
 .edition {
   display: contents;
@@ -263,7 +263,7 @@ h1 { font-size: 17px; font-weight: 650; line-height: 1.2; letter-spacing: -.025e
   #open-settings, #close-settings, .settings-actions button { min-height: 44px; }
   #close-settings { width: 44px; }
 }
-@container (height < 168px) {
+@container (height < calc(7 * 26px)) {
   .edition-heading { position: static; }
   .edition :is(.edition-range, .issue-state, .issue-state button, .story) { scroll-margin-block: 0; }
 }
