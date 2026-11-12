@@ -2,17 +2,19 @@ import { readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
+import packageInfo from '../package.json' with { type: 'json' };
 import { CodexClient } from './codex.mjs';
 import { ReaderConversations } from './conversations.mjs';
 import { isDate } from './dates.mjs';
 import { fetchArchive, loadIssue } from './hn.mjs';
 import { ReaderStore, defaultPrompt } from './store.mjs';
 
-const version = '0.2.18';
-const ui = 'ui://hn-reader/v2.18.html';
+const { version } = packageInfo;
+const ui = `ui://hn-reader/v${version.replace(/^0\./, '')}.html`;
 const mimeType = 'text/html;profile=mcp-app';
 const icon = readFileSync(join(__dirname, '../assets/hn.svg')).toString('base64');
 const server = new McpServer({
@@ -59,20 +61,14 @@ async function readReader(uri) {
   return { contents: [{ uri: uri.href, mimeType, text: await readFile(join(__dirname, 'reader.html'), 'utf8') }] };
 }
 server.registerResource('hn-reader', ui, { mimeType }, readReader);
-// Existing chat cards may still request earlier resource URIs.
-server.registerResource('hn-reader-v2.5', 'ui://hn-reader/v2.5.html', { mimeType }, readReader);
-server.registerResource('hn-reader-v2.6', 'ui://hn-reader/v2.6.html', { mimeType }, readReader);
-server.registerResource('hn-reader-v2.7', 'ui://hn-reader/v2.7.html', { mimeType }, readReader);
-server.registerResource('hn-reader-v2.8', 'ui://hn-reader/v2.8.html', { mimeType }, readReader);
-server.registerResource('hn-reader-v2.9', 'ui://hn-reader/v2.9.html', { mimeType }, readReader);
-server.registerResource('hn-reader-v2.10', 'ui://hn-reader/v2.10.html', { mimeType }, readReader);
-server.registerResource('hn-reader-v2.11', 'ui://hn-reader/v2.11.html', { mimeType }, readReader);
-server.registerResource('hn-reader-v2.12', 'ui://hn-reader/v2.12.html', { mimeType }, readReader);
-server.registerResource('hn-reader-v2.13', 'ui://hn-reader/v2.13.html', { mimeType }, readReader);
-server.registerResource('hn-reader-v2.14', 'ui://hn-reader/v2.14.html', { mimeType }, readReader);
-server.registerResource('hn-reader-v2.15', 'ui://hn-reader/v2.15.html', { mimeType }, readReader);
-server.registerResource('hn-reader-v2.16', 'ui://hn-reader/v2.16.html', { mimeType }, readReader);
-server.registerResource('hn-reader-v2.17', 'ui://hn-reader/v2.17.html', { mimeType }, readReader);
+// Existing chat cards still use the resource URI from when they were created.
+const savedReader = new ResourceTemplate('ui://hn-reader/v{release}.html', { list: undefined });
+server.registerResource('hn-reader-saved', savedReader, { mimeType }, (uri, { release }) => {
+  if (typeof release !== 'string' || !/^\d+\.\d+(?:\.\d+)?$/.test(release)) {
+    throw new McpError(ErrorCode.InvalidParams, `Resource ${uri} not found`);
+  }
+  return readReader(uri);
+});
 
 server.registerTool('open_hn_reader', {
   title: 'Hacker News Reader',

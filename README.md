@@ -11,7 +11,7 @@ npm ci
 npm run reinstall
 ```
 
-修改本地代码后，运行 `npm run reinstall` 即可重新构建并安装当前工作区的插件。如果阅读器已经打开，关闭后从 Codex 侧栏重新打开 **Hacker News Reader**。
+每次运行 `npm run reinstall` 都会先递增补丁版本，再重新构建并安装插件。Codex 侧栏和聊天旁的阅读面板会使用对应版本的新页面地址。如果阅读器已经打开，关闭后从 Codex 侧栏重新打开 **Hacker News Reader**。
 
 也可以在桌面端的插件目录选择 **Hacker News Reader Local** 并安装。宿主需支持 MCP Apps 的全局入口；聊天旁的阅读面板使用同一个插件界面。
 
