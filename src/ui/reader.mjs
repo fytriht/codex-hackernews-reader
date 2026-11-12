@@ -1,21 +1,12 @@
 import { app } from '#reader-host';
+import { cjkFriendly } from '@mdit/plugin-cjk-friendly';
 import DOMPurify from 'dompurify';
-import { Marked } from 'marked';
+import MarkdownIt from 'markdown-it';
 import remend from 'remend';
 import { createSmoothStream, createSourceSync } from 'smooth-stream-text';
 import { displayDate, displayRange, moveDate, recentDates, utcDate } from '../dates.mjs';
 
-const replyMarkdown = new Marked({
-  tokenizer: {
-    emStrong(source) {
-      // Chinese prose often continues without a space after punctuation inside bold text.
-      const match = /^\*\*(?![\s*])([^*\r\n]+[。！？：；])\*\*(?=\p{Script=Han})/u.exec(source);
-      if (!match) return false;
-      const [raw, text] = match;
-      return { type: 'strong', raw, text, tokens: this.lexer.inlineTokens(text) };
-    },
-  },
-});
+const replyMarkdown = new MarkdownIt({ html: true, linkify: true }).use(cjkFriendly);
 const el = (id) => document.getElementById(id);
 const listPane = el('issue-pane');
 const detail = el('detail');
@@ -399,7 +390,7 @@ function applyConversation(current, data, reset = false) {
 }
 
 function renderMarkdown(body, markdown) {
-  const fragment = DOMPurify.sanitize(replyMarkdown.parse(markdown), {
+  const fragment = DOMPurify.sanitize(replyMarkdown.render(markdown), {
     RETURN_DOM_FRAGMENT: true,
     ALLOWED_TAGS: ['a', 'p', 'br', 'strong', 'em', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'table', 'thead', 'tbody', 'tr', 'th', 'td'],
     ALLOWED_ATTR: ['href'],

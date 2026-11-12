@@ -202,7 +202,6 @@ h1 { font-size: 17px; font-weight: 650; line-height: 1.2; letter-spacing: -.025e
 .reply-body :is(p, ul, ol, pre, blockquote, table, hr) { margin: 0 0 var(--reply-block-gap); }
 .reply-body strong { font-weight: 650; }
 .reply-body a {
-  font-weight: 550;
   text-decoration-thickness: 1px;
   text-underline-offset: 2px;
 }
