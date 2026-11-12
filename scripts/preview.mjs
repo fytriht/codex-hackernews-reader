@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 
@@ -30,19 +29,4 @@ server.on('error', (error) => {
 
 server.listen(port, host, () => {
   console.log(`Hacker News Reader preview: ${url}`);
-  const opener = {
-    darwin: ['open'],
-    linux: ['xdg-open'],
-    win32: ['rundll32', 'url.dll,FileProtocolHandler'],
-  }[process.platform];
-  if (!process.stdout.isTTY || !opener) return;
-
-  const [command, ...args] = opener;
-  const browser = spawn(command, [...args, url], { stdio: 'ignore' });
-  const printFallback = () => console.log(`Open ${url} in your browser.`);
-  browser.on('error', printFallback);
-  browser.on('exit', (code) => {
-    if (code !== 0) printFallback();
-  });
-  browser.unref();
 });

@@ -1,0 +1,10 @@
+version = 1
+name = "codex-hn-extension"
+
+[setup]
+script = "npm ci"
+
+[[actions]]
+name = "Run Web Preview"
+icon = "run"
+command = "npm run dev"
