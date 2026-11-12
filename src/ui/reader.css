@@ -150,15 +150,13 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
   .summary-generated-separator { display: none; }
 }
 .story-actions { grid-area: actions; display: flex; flex-wrap: wrap; align-items: start; gap: 4px 7px; }
+.story-action, #open-settings { border: 1px solid transparent; border-radius: 10px; background: transparent; }
 .story-action {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-height: 34px;
   padding: 5px 8px;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  background: transparent;
   color: var(--text);
   font-size: 12px;
   text-align: start;

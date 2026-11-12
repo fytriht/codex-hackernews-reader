@@ -1,6 +1,6 @@
 {
   "name": "hn-reader",
-  "version": "0.2.19",
+  "version": "0.2.20",
   "description": "Read daily Hacker News stories and continue their Codex sessions.",
   "requires_local_executor": true,
   "mcpServers": "./.mcp.json",
@@ -10,7 +10,9 @@
     "longDescription": "Browse Hacker News issues in the sidebar, read summaries of articles and discussions, and open the original Codex session to ask follow-up questions.",
     "developerName": "Hacker News Reader",
     "category": "Productivity",
-    "capabilities": ["Read"],
+    "capabilities": [
+      "Read"
+    ],
     "brandColor": "#FF6600",
     "composerIcon": "./assets/hn.svg",
     "logo": "./assets/hn.svg"
