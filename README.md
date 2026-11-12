@@ -19,7 +19,7 @@ codex plugin add hn-reader@hn-reader-local
 
 安装依赖后，在仓库根目录运行 `npm run dev`，或在 Codex 项目顶部选择 **Run Web Preview**。命令会构建阅读器、启动本地服务并打印地址。手动打开 [http://127.0.0.1:5173/](http://127.0.0.1:5173/)，加上 `?theme=dark` 可预览深色模式。
 
-预览使用样例榜单和摘要，已读状态和提示词修改保存在当前页面内。修改前端代码后，按 `Ctrl+C` 停止服务，再运行 `npm run dev`。
+预览使用样例榜单和摘要，已读状态和提示词修改保存在当前页面内。在 Codex 浏览器中，点击 **Annotate** 后可点选阅读器内的具体元素。修改前端代码后，按 `Ctrl+C` 停止服务，再运行 `npm run dev`。
 
 ## 榜单和会话
 

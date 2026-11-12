@@ -6,9 +6,15 @@
   "engines": {
     "node": ">=22.13"
   },
+  "imports": {
+    "#reader-host": {
+      "reader-preview": "./scripts/preview-host.mjs",
+      "default": "./src/ui/reader-host.mjs"
+    }
+  },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "dev": "npm run build && node scripts/preview.mjs",
+    "dev": "node scripts/preview.mjs",
     "test": "node --test"
   },
   "dependencies": {

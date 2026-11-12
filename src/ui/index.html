@@ -15,17 +15,23 @@
           <button id="show-archive" type="button" aria-controls="archive-feed" aria-pressed="true">Archive</button>
           <button id="show-today" type="button" aria-controls="today-feed" aria-pressed="false">Today <span class="live-label">Live</span></button>
         </nav>
-        <button id="open-settings" type="button" aria-haspopup="dialog" aria-controls="settings" aria-expanded="false" disabled>Summary prompt</button>
+        <button id="open-settings" type="button" aria-label="Settings" title="Settings" aria-haspopup="dialog" aria-controls="settings" aria-expanded="false" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.16-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.16.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.16.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.16-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.16.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.16-.09a2 2 0 0 1-1-1.74v-.51a2 2 0 0 1 1-1.73l.16-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.16.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
+            <circle cx="12" cy="12" r="3"/>
+          </svg>
+        </button>
       </div>
       <section id="settings" class="settings" role="dialog" aria-labelledby="settings-label" hidden>
         <div class="settings-heading">
-          <h2 id="settings-label">Summary prompt</h2>
-          <button id="close-settings" type="button" aria-label="Close summary prompt">
+          <h2 id="settings-label">Settings</h2>
+          <button id="close-settings" type="button" aria-label="Close settings">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8"/></svg>
           </button>
         </div>
+        <label class="settings-field-label" for="prompt">Summary prompt</label>
         <p id="prompt-help" class="muted">Include {article_url} and {discussion_url}. Changes apply to stories you open for the first time.</p>
-        <textarea id="prompt" rows="5" maxlength="6000" aria-labelledby="settings-label" aria-describedby="prompt-help"></textarea>
+        <textarea id="prompt" rows="5" maxlength="6000" aria-describedby="prompt-help"></textarea>
         <div class="settings-actions">
           <button id="reset-prompt" type="button">Restore default</button>
           <button id="save-prompt" class="primary" type="button">Save</button>
@@ -62,10 +68,9 @@
             <p id="story-meta" class="story-meta"></p>
           </header>
           <aside class="story-actions" aria-label="Story actions">
-            <div class="session-action">
-              <button id="open-session" class="story-action story-action-primary" type="button" aria-describedby="summary-status" disabled>Open Codex session <span aria-hidden="true">↗</span></button>
-              <p id="session-status" class="inline-feedback" role="status"></p>
-            </div>
+            <span id="session-action">
+              <button id="open-session" class="story-action story-action-primary" type="button" disabled>Open Codex session <span aria-hidden="true">↗</span></button>
+            </span>
             <div class="story-read">
               <button id="mark-read-state" class="story-action" type="button" disabled>Mark as unread</button>
               <p id="read-status" class="inline-feedback" role="status"></p>

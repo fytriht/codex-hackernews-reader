@@ -1,11 +1,10 @@
-import { App } from '@modelcontextprotocol/ext-apps';
+import { app } from '#reader-host';
 import DOMPurify from 'dompurify';
 import { Marked } from 'marked';
 import remend from 'remend';
 import { createSmoothStream, createSourceSync } from 'smooth-stream-text';
 import { displayDate, displayRange, moveDate, recentDates, utcDate } from '../dates.mjs';
 
-const app = new App({ name: 'Hacker News Reader', version: '0.2.17' });
 const replyMarkdown = new Marked({
   tokenizer: {
     emStrong(source) {
@@ -26,6 +25,7 @@ const archiveEditions = new Map();
 const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'UTC' });
 const messages = el('messages');
 const storyTitle = el('story-title');
+const sessionAction = el('session-action');
 const sessionButton = el('open-session');
 const readButton = el('mark-read-state');
 const issues = new Map();
@@ -339,7 +339,6 @@ function showStory(current) {
   setText(storyTitle, story.title);
   text('story-meta', `${story.site} · ${commentCount(story.comments)}`);
   text('read-status', '');
-  text('session-status', '');
   el('original').href = story.url;
   el('original').hidden = story.url === story.discussionUrl;
   el('discussion').href = story.discussionUrl;
@@ -474,8 +473,14 @@ function renderConversation(current) {
   if (rendered) rendered.retry.disabled = Boolean(current.pending || current.openingSession || current.connectionError);
 
   text('summary-status', !error && !latest && current.pending ? 'Opening story…' : '');
-  sessionButton.disabled = !current.threadId || current.pending || running || current.openingSession;
-  sessionButton.title = running ? 'Available after Codex finishes.' : '';
+  const sessionUnavailable = current.openingSession ? 'Opening Codex session…'
+    : current.pending ? 'Preparing the Codex session…'
+      : running ? 'Available when Codex finishes the reply.'
+        : !current.threadId ? 'No Codex session is available for this story.' : '';
+  sessionButton.disabled = Boolean(sessionUnavailable);
+  sessionAction.title = sessionUnavailable;
+  if (sessionUnavailable) sessionButton.setAttribute('aria-description', sessionUnavailable);
+  else sessionButton.removeAttribute('aria-description');
   renderReadButton(current);
 }
 
@@ -693,12 +698,10 @@ sessionButton.addEventListener('click', async () => {
   if (!current?.threadId || sessionButton.disabled) return;
   current.openingSession = true;
   renderConversation(current);
-  text('session-status', 'Opening Codex session…');
   try {
     await call('open_hn_session', { storyId: current.story.id });
-    if (current === view) text('session-status', '');
-  } catch (error) {
-    if (current === view) text('session-status', error.message);
+  } catch {
+    // The launch result does not affect the story view.
   } finally {
     current.openingSession = false;
     renderConversation(current);

@@ -1,0 +1,93 @@
+import { moveDate, utcDate } from '../src/dates.mjs';
+
+const unreadDate = moveDate(utcDate(), -3);
+const sampleStories = [
+  ["Blender's UI and Runtime: Much Faster Than GPUI", 'github.com', 293],
+  ['Libghostty 1.0', 'mitchellh.com', 207],
+  ['Need for Speed Underground 2 online in the browser', 'nfsu2.xyz', 292],
+  ['Asahi Linux Progress Linux 7.3', 'asahilinux.org', 419],
+  ['Apple’s grey list: Words and phrases your iPhone won’t help you spell', 'theguardian.com', 367],
+  ["Claude Code's Don't Ask Again exposes passwords in 1,122 public GitHub files", 'apiiro.com', 426],
+  ['Every Mac comes with an undocumented family member classifier', '8rank.ai', 468],
+  ['Show HN: Coldframe', 'github.com', 70],
+  ['The end of Microsoft Research’s AI Frontiers group', 'hunch.net', 310],
+  ['Building small tools for the web', 'example.com', 18],
+];
+const summary = [
+  '**BUI 的目标是把 Blender 的界面体验做成可独立使用的库。**项目强调多语言支持和性能，讨论主要集中在基准测试、许可证和无障碍支持。',
+  '## 项目原文',
+  '[BUI 的 README](https://github.com/) 介绍了如何将 Blender 的控件绘制、交互规则和外观提取为独立 UI 库。项目通过小型 C 运行时处理控件树、布局、输入和绘制。',
+  '## Hacker News 评论者的观点',
+  '- **性能比较需要看测试范围。** 评论者指出，性能数据只覆盖特定界面工作和渲染场景。\n- **GPL 许可证影响采用。** 采用前需要结合许可证和具体使用场景判断。\n- **无障碍与兼容性引起担忧。** 评论者关注屏幕阅读器支持和现有应用迁移成本。',
+].join('\n\n');
+const defaultPrompt = '请阅读 {article_url} 和 {discussion_url}，用简体中文总结原文与 Hacker News 讨论。区分原文结论和评论者观点，附上关键来源链接，并说明哪些来源无法读取。提到 Hacker News 时使用全称。';
+const reads = new Map();
+let prompt = defaultPrompt;
+
+function listIssue(date = utcDate()) {
+  const base = Date.parse(date) / 86_400_000 * 100;
+  const stories = sampleStories.map(([title, site, comments], index) => {
+    const rank = index + 1;
+    const id = base + rank;
+    return {
+      id, title, site, comments, rank,
+      url: `https://${site}/`,
+      discussionUrl: `https://news.ycombinator.com/item?id=${id}`,
+      read: reads.get(id) ?? (date !== unreadDate || index < 4),
+    };
+  });
+  return { date, requestedDate: date, latest: utcDate(), stories };
+}
+
+function conversation(storyId, after = 0) {
+  return {
+    cursor: 1,
+    threadId: `preview-${storyId}`,
+    turns: [{ id: 'summary', kind: 'summary', status: 'completed' }],
+    events: after < 1 ? [{ seq: 1, kind: 'final', runId: 'summary', itemId: 'message', text: summary }] : [],
+  };
+}
+
+const tools = {
+  list_hn_issue: ({ date }) => listIssue(date),
+  open_hn_story({ storyId }) {
+    reads.set(storyId, true);
+    return conversation(storyId);
+  },
+  get_hn_conversation: ({ storyId, after }) => conversation(storyId, after),
+  set_hn_story_read({ storyId, read }) {
+    reads.set(storyId, read);
+    return { read };
+  },
+  get_hn_reader_settings: () => ({ prompt, defaultPrompt }),
+  set_hn_summary_prompt({ prompt: value }) {
+    const nextPrompt = value?.trim() ?? defaultPrompt;
+    if (!nextPrompt.includes('{article_url}') || !nextPrompt.includes('{discussion_url}')) {
+      throw new Error('Include both {article_url} and {discussion_url}.');
+    }
+    prompt = nextPrompt;
+    return { prompt };
+  },
+  open_hn_session() {
+    throw new Error('Codex sessions are available from the desktop plugin.');
+  },
+};
+
+export const app = {
+  async connect() {},
+  getHostContext() {
+    const theme = new URLSearchParams(location.search).get('theme') === 'dark' ? 'dark' : 'light';
+    return { theme };
+  },
+  async callServerTool({ name, arguments: args = {} }) {
+    try {
+      if (!Object.hasOwn(tools, name)) throw new Error(`Unsupported preview tool: ${name}`);
+      return { content: [], structuredContent: tools[name](args) };
+    } catch (error) {
+      return { isError: true, content: [{ type: 'text', text: error.message }] };
+    }
+  },
+  async openLink() {
+    return { isError: true };
+  },
+};

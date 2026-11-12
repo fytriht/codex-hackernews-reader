@@ -1,21 +1,15 @@
-import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { buildReader } from './build-reader.mjs';
 
 const host = '127.0.0.1';
 const port = 5173;
 const url = `http://${host}:${port}/`;
-const [preview, reader] = await Promise.all([
-  readFile(new URL('./preview.html', import.meta.url)),
-  readFile(new URL('../plugin/dist/reader.html', import.meta.url)),
-]);
-const pages = new Map([
-  ['/', preview],
-  ['/reader.html', reader],
-]);
+const page = (await buildReader({ conditions: ['reader-preview'] }))
+  .replace('</title>', ' · UI preview</title>\n  <link rel="icon" href="data:,">');
 
 const server = createServer((request, response) => {
-  const page = pages.get(request.url.split('?', 1)[0]);
-  if (!page) {
+  const path = request.url.split('?', 1)[0];
+  if (path !== '/' && path !== '/reader.html') {
     response.writeHead(404).end();
     return;
   }
