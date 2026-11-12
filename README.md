@@ -8,12 +8,12 @@
 
 ```sh
 npm ci
-npm run build
-codex plugin marketplace add .
-codex plugin add hn-reader@hn-reader-local
+npm run reinstall
 ```
 
-重新打开 Codex Desktop，在侧栏找 **Hacker News Reader**。也可以在桌面端的插件目录选择 **Hacker News Reader Local** 并安装。宿主需支持 MCP Apps 的全局入口；聊天旁的阅读面板使用同一个插件界面。更新插件时重新构建，并在插件目录重新安装以更新本地副本。
+修改本地代码后，运行 `npm run reinstall` 即可重新构建并安装当前工作区的插件。如果阅读器已经打开，关闭后从 Codex 侧栏重新打开 **Hacker News Reader**。
+
+也可以在桌面端的插件目录选择 **Hacker News Reader Local** 并安装。宿主需支持 MCP Apps 的全局入口；聊天旁的阅读面板使用同一个插件界面。
 
 ## 浏览器预览
 
