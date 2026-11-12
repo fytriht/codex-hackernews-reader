@@ -48,11 +48,12 @@ export class ReaderStore {
       const columns = this.db.prepare('PRAGMA table_info(runs)').all();
       if (!columns.some(({ name }) => name === 'started_at')) this.db.exec('ALTER TABLE runs ADD COLUMN started_at INTEGER');
       if (!columns.some(({ name }) => name === 'duration_ms')) this.db.exec('ALTER TABLE runs ADD COLUMN duration_ms INTEGER');
+      if (!columns.some(({ name }) => name === 'starts_session')) this.db.exec('ALTER TABLE runs ADD COLUMN starts_session INTEGER NOT NULL DEFAULT 0');
     });
   }
 
-  transaction(fn) {
-    this.db.exec('BEGIN IMMEDIATE');
+  transaction(fn, mode = 'IMMEDIATE') {
+    this.db.exec(`BEGIN ${mode}`);
     try {
       const result = fn();
       this.db.exec('COMMIT');
@@ -102,14 +103,19 @@ export class ReaderStore {
     return this.db.prepare('SELECT * FROM runs WHERE story_id = ? ORDER BY rowid DESC LIMIT 1').get(id);
   }
 
-  runs(id) {
-    return this.db.prepare('SELECT * FROM runs WHERE story_id = ? ORDER BY rowid').all(id);
+  sessionStartRow(id) {
+    // Older runs remain stored, but only runs from the current session are shown in Reader.
+    return this.db.prepare('SELECT COALESCE(MAX(rowid), 0) AS start FROM runs WHERE story_id = ? AND starts_session = 1').get(id).start;
   }
 
-  insertRun(id, kind, prompt, owner, requestId = randomUUID()) {
+  runs(id, start = this.sessionStartRow(id)) {
+    return this.db.prepare('SELECT * FROM runs WHERE story_id = ? AND rowid >= ? ORDER BY rowid').all(id, start);
+  }
+
+  insertRun(id, kind, prompt, owner, requestId = randomUUID(), startsSession = false) {
     const startedAt = Date.now();
-    this.db.prepare(`INSERT INTO runs (id, story_id, kind, prompt, status, owner, lease_until, started_at)
-      VALUES (?, ?, ?, ?, 'running', ?, ?, ?)`).run(requestId, id, kind, prompt, owner, startedAt + leaseMs, startedAt);
+    this.db.prepare(`INSERT INTO runs (id, story_id, kind, prompt, status, owner, lease_until, started_at, starts_session)
+      VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?)`).run(requestId, id, kind, prompt, owner, startedAt + leaseMs, startedAt, Number(startsSession));
     return this.latestRun(id);
   }
 
@@ -136,6 +142,18 @@ export class ReaderStore {
     });
   }
 
+  regenerate(id, previousId, owner, requestId) {
+    return this.transaction(() => {
+      if (this.db.prepare('SELECT id FROM runs WHERE id = ? AND story_id = ?').get(requestId, id)) return null;
+      const latest = this.latestRun(id);
+      if (latest?.status === 'running') throw new Error('Wait for Codex to finish before regenerating the summary.');
+      const summary = this.runs(id).find((run) => run.kind === 'summary');
+      if (!summary || latest.id !== previousId) throw new Error('This summary has changed. Reload the summary.');
+      this.db.prepare('UPDATE stories SET thread_id = NULL, thread_error = NULL WHERE id = ?').run(id);
+      return this.insertRun(id, 'summary', summary.prompt, owner, requestId, true);
+    });
+  }
+
   attachThread(run, threadId) {
     return this.transaction(() => {
       if (!this.owns(run)) throw new Error('This response is being recovered. Reload the session.');
@@ -144,8 +162,8 @@ export class ReaderStore {
     });
   }
 
-  setThreadError(id, message) {
-    this.db.prepare('UPDATE stories SET thread_error = ? WHERE id = ?').run(message, id);
+  setThreadError(id, threadId, message) {
+    this.db.prepare('UPDATE stories SET thread_error = ? WHERE id = ? AND thread_id = ?').run(message, id, threadId);
   }
 
   owns(run) {
@@ -201,12 +219,16 @@ export class ReaderStore {
   }
 
   conversation(id, after = 0) {
-    const story = this.story(id);
-    const turns = this.db.prepare('SELECT id, kind, prompt, status, error, duration_ms AS durationMs FROM runs WHERE story_id = ? ORDER BY rowid').all(id);
-    const events = this.db.prepare(`SELECT seq, run_id AS runId, item_id AS itemId, events.kind, text FROM events
-      JOIN runs ON events.run_id = runs.id WHERE runs.story_id = ? AND seq > ? ORDER BY seq`).all(id, after);
-    const progress = this.db.prepare(`SELECT run_id AS runId, item_id AS itemId, run_progress.kind, text FROM run_progress
-      JOIN runs ON run_progress.run_id = runs.id WHERE runs.story_id = ? ORDER BY seq`).all(id);
-    return { threadId: story.thread_id, error: story.thread_error, turns, events, progress, cursor: events.at(-1)?.seq ?? after };
+    return this.transaction(() => {
+      const story = this.story(id);
+      const start = this.sessionStartRow(id);
+      const turns = this.db.prepare(`SELECT id, kind, prompt, status, error, duration_ms AS durationMs FROM runs
+        WHERE story_id = ? AND rowid >= ? ORDER BY rowid`).all(id, start);
+      const events = this.db.prepare(`SELECT seq, run_id AS runId, item_id AS itemId, events.kind, text FROM events
+        JOIN runs ON events.run_id = runs.id WHERE runs.story_id = ? AND runs.rowid >= ? AND seq > ? ORDER BY seq`).all(id, start, after);
+      const progress = this.db.prepare(`SELECT run_id AS runId, item_id AS itemId, run_progress.kind, text FROM run_progress
+        JOIN runs ON run_progress.run_id = runs.id WHERE runs.story_id = ? AND runs.rowid >= ? ORDER BY seq`).all(id, start);
+      return { threadId: story.thread_id, error: story.thread_error, turns, events, progress, cursor: events.at(-1)?.seq ?? after };
+    }, 'DEFERRED');
   }
 }

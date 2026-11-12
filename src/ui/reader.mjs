@@ -18,6 +18,7 @@ const messages = el('messages');
 const storyTitle = el('story-title');
 const sessionAction = el('session-action');
 const sessionButton = el('open-session');
+const regenerateButton = el('regenerate-summary');
 const readButton = el('mark-read-state');
 const issues = new Map();
 const issueErrors = new Set();
@@ -365,10 +366,8 @@ function openArchiveDate(date) {
 }
 
 function applyConversation(current, data, reset = false) {
-  if (reset) {
-    current.parts.clear();
-    current.cursor = 0;
-  }
+  if (reset || current.turns[0]?.id !== data.turns[0]?.id) current.parts.clear();
+  if (reset) current.cursor = 0;
   for (const event of data.events) {
     if (event.seq <= current.cursor) continue;
     const key = `${event.runId}/${event.itemId}`;
@@ -463,12 +462,14 @@ function renderConversation(current) {
   el('retry-connection').disabled = Boolean(current.pending);
   if (rendered) rendered.retry.disabled = Boolean(current.pending || current.openingSession || current.connectionError);
 
-  text('summary-status', !error && !latest && current.pending ? 'Opening story…' : '');
+  text('summary-status', !error && current.pending === 'regenerate_hn_summary' && !running ? 'Starting a new Codex session…'
+    : !error && !latest && current.pending ? 'Opening story…' : '');
   const sessionUnavailable = current.openingSession ? 'Opening Codex session…'
     : current.pending ? 'Preparing the Codex session…'
       : running ? 'Available when Codex finishes the reply.'
         : !current.threadId ? 'No Codex session is available for this story.' : '';
   sessionButton.disabled = Boolean(sessionUnavailable);
+  regenerateButton.disabled = !latest || Boolean(running || current.pending || current.openingSession || current.connectionError);
   sessionAction.title = sessionUnavailable;
   if (sessionUnavailable) sessionButton.setAttribute('aria-description', sessionUnavailable);
   else sessionButton.removeAttribute('aria-description');
@@ -622,7 +623,7 @@ function schedulePoll(current, catchUp = false) {
 
 async function updateConversation(current, tool, args = {}) {
   clearTimeout(pollTimer);
-  current.pending = true;
+  current.pending = tool;
   current.syncRevision = (current.syncRevision ?? 0) + 1;
   current.connectionError = '';
   renderConversation(current);
@@ -684,6 +685,10 @@ el('retry-connection').addEventListener('click', () => {
   else updateConversation(view, 'open_hn_story');
 });
 readButton.addEventListener('click', () => { if (view) changeRead(view, !isRead(view.story.id)); });
+regenerateButton.addEventListener('click', () => {
+  if (!view || regenerateButton.disabled) return;
+  updateConversation(view, 'regenerate_hn_summary', { previousId: view.turns.at(-1).id, requestId: crypto.randomUUID() });
+});
 sessionButton.addEventListener('click', async () => {
   const current = view;
   if (!current?.threadId || sessionButton.disabled) return;

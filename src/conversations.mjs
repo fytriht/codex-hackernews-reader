@@ -42,6 +42,12 @@ export class ReaderConversations {
     return this.snapshot(id);
   }
 
+  regenerate(id, previousId, requestId) {
+    const run = this.store.regenerate(id, previousId, this.owner, requestId);
+    if (run) this.work(run, () => this.generate(run));
+    return this.snapshot(id);
+  }
+
   async openSession(id, launch = openCodexSession) {
     const story = this.store.story(id);
     if (this.store.latestRun(id)?.status === 'running') {
@@ -56,7 +62,8 @@ export class ReaderConversations {
   }
 
   snapshot(id, cursor) {
-    return { ...this.store.conversation(id, cursor), checking: this.restores.has(id) };
+    const conversation = this.store.conversation(id, cursor);
+    return { ...conversation, checking: this.restores.has(conversation.threadId) };
   }
 
   work(run, fn) {
@@ -65,7 +72,7 @@ export class ReaderConversations {
       this.store.finish(run, 'failed', error.message);
     }).finally(() => {
       clearInterval(lease);
-      this.tasks.delete(run.story_id);
+      if (this.tasks.get(run.story_id) === task) this.tasks.delete(run.story_id);
     });
     this.tasks.set(run.story_id, task);
   }
@@ -78,21 +85,24 @@ export class ReaderConversations {
 
   refresh(id) {
     this.recoverExpired(id);
-    const story = this.store.story(id);
-    const runs = this.store.runs(id);
+    const { story, runs } = this.store.transaction(() => ({
+      story: this.store.story(id), runs: this.store.runs(id),
+    }), 'DEFERRED');
+    const threadId = story.thread_id;
     const latest = runs.at(-1);
-    if (!story.thread_id || !runs.some((run) => run.turn_id) || latest?.status === 'running' || this.restores.has(id)) return;
-    const task = this.codex.history(story.thread_id).then((history) => {
+    if (!threadId || !runs.some((run) => run.turn_id) || latest?.status === 'running' || this.restores.has(threadId)) return;
+    const task = this.codex.history(threadId).then((history) => {
+      if (this.store.latestRun(id)?.id !== latest.id) return;
       const turns = new Map(history.map((turn) => [turn.id, turn]));
       for (const run of runs) {
         const turn = turns.get(run.turn_id);
         if (run.status === 'completed' && turn?.status === 'completed') this.restoreItems(run.id, turn.items);
       }
-      if (this.store.latestRun(id)?.id === latest.id) this.store.setThreadError(id, null);
+      this.store.setThreadError(id, threadId, null);
     }).catch((error) => {
-      if (this.store.latestRun(id)?.id === latest.id) this.store.setThreadError(id, `Could not load this Codex session. ${error.message}`);
-    }).finally(() => this.restores.delete(id));
-    this.restores.set(id, task);
+      if (this.store.latestRun(id)?.id === latest.id) this.store.setThreadError(id, threadId, `Could not load this Codex session. ${error.message}`);
+    }).finally(() => this.restores.delete(threadId));
+    this.restores.set(threadId, task);
   }
 
   restoreItems(runId, items = []) {
@@ -156,13 +166,13 @@ export class ReaderConversations {
     } else {
       try {
         await writer.resume(threadId);
-        this.store.setThreadError(story.id, null);
+        this.store.setThreadError(story.id, threadId, null);
       } catch (error) {
         if (error.message.includes('already has an active writer')) {
           throw new Error('This session is open in another app. Close it there, then retry in Reader.');
         }
         const message = `Could not resume this Codex session. ${error.message}`;
-        this.store.setThreadError(story.id, message);
+        this.store.setThreadError(story.id, threadId, message);
         throw new Error(message);
       }
     }

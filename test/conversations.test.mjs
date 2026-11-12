@@ -134,6 +134,55 @@ test('interrupted summaries can retry, but a missing bound thread is never repla
   assert.match(result.error, /Could not resume/);
 });
 
+test('regenerating resends the original prompt in a new session and hides the previous output', async (t) => {
+  const store = setup(t);
+  const previous = store.open(story.id, 'previous-process');
+  store.attachThread(previous, 'old-thread');
+  store.bindTurn(previous, 'old-turn');
+  store.record(previous.id, 'answer', 'final', '旧摘要');
+  store.recordProgress(previous.id, 'search', 'activity', 'Old search');
+  store.finish(previous, 'completed');
+  store.savePrompt('Summarize {article_url} and {discussion_url} again.');
+  store.setRead(story.id, false);
+  const original = store.conversation(story.id);
+  const history = Promise.withResolvers();
+  const answer = Promise.withResolvers();
+  const sent = [];
+  const reader = new ReaderConversations(store, { history: () => history.promise }, () => ({
+    newThread: async () => 'new-thread',
+    release: async () => {},
+    async run(threadId, run) {
+      sent.push([threadId, run.prompt]);
+      await answer.promise;
+      return { id: 'new-turn', status: 'completed', items: [{ id: 'answer', type: 'agentMessage', text: '新摘要' }] };
+    },
+  }));
+  t.after(() => { history.resolve([]); answer.resolve(); });
+  reader.refresh(story.id);
+  const restoring = reader.restores.get('old-thread');
+
+  const pending = reader.regenerate(story.id, previous.id, requestId);
+  assert.equal(pending.threadId, null);
+  assert.equal(pending.checking, false);
+  assert.deepEqual(pending.turns.map(({ id, status }) => [id, status]), [[requestId, 'running']]);
+  assert.deepEqual(pending.events, []);
+  assert.deepEqual(pending.progress, []);
+  reader.regenerate(story.id, previous.id, requestId);
+  assert.throws(() => reader.regenerate(story.id, previous.id, 'duplicate'), /Wait for Codex/);
+
+  history.reject(new Error('Old session is unavailable'));
+  answer.resolve();
+  await Promise.all([reader.tasks.get(story.id), restoring]);
+  const result = reader.read(story.id, original.cursor);
+  assert.deepEqual(sent, [['new-thread', previous.prompt]]);
+  assert.deepEqual(result.events.map(({ text }) => text), ['新摘要']);
+  assert.equal(result.turns[0].status, 'completed');
+  assert.equal(result.error, null);
+  assert.equal(store.story(story.id).read_at, null);
+  assert.throws(() => reader.regenerate(story.id, previous.id, 'stale'), /summary has changed/);
+  await reader.openSession(story.id, async (threadId) => assert.equal(threadId, 'new-thread'));
+});
+
 test('the original Desktop session opens only after the writer releases it', async (t) => {
   const store = setup(t);
   const writerStopped = Promise.withResolvers();

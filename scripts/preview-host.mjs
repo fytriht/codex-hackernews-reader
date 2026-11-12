@@ -22,6 +22,8 @@ const summary = [
 ].join('\n\n');
 const defaultPrompt = '请阅读 {article_url} 和 {discussion_url}，用简体中文总结原文与 Hacker News 讨论。区分原文结论和评论者观点，附上关键来源链接，并说明哪些来源无法读取。提到 Hacker News 时使用全称。';
 const reads = new Map();
+const regenerations = new Map();
+let sequence = 1;
 let prompt = defaultPrompt;
 
 function listIssue(date = utcDate()) {
@@ -40,11 +42,16 @@ function listIssue(date = utcDate()) {
 }
 
 function conversation(storyId, after = 0) {
+  const run = regenerations.get(storyId);
+  const id = run?.id ?? 'summary';
+  const running = run && Date.now() < run.readyAt;
+  const seq = run?.seq ?? 1;
+  const text = run ? `这是在新会话中重新生成的预览摘要。\n\n${summary}` : summary;
   return {
-    cursor: 1,
-    threadId: `preview-${storyId}`,
-    turns: [{ id: 'summary', kind: 'summary', status: 'completed' }],
-    events: after < 1 ? [{ seq: 1, kind: 'final', runId: 'summary', itemId: 'message', text: summary }] : [],
+    cursor: running ? after : Math.max(after, seq),
+    threadId: `preview-${storyId}-${id}`,
+    turns: [{ id, kind: 'summary', status: running ? 'running' : 'completed' }],
+    events: !running && after < seq ? [{ seq, kind: 'final', runId: id, itemId: 'message', text }] : [],
   };
 }
 
@@ -55,6 +62,13 @@ const tools = {
     return conversation(storyId);
   },
   get_hn_conversation: ({ storyId, after }) => conversation(storyId, after),
+  regenerate_hn_summary({ storyId, previousId, requestId }) {
+    const latest = conversation(storyId).turns[0];
+    if (latest.id === requestId) return conversation(storyId);
+    if (latest.status === 'running' || latest.id !== previousId) throw new Error('This summary has changed. Reload the summary.');
+    regenerations.set(storyId, { id: requestId, seq: ++sequence, readyAt: Date.now() + 800 });
+    return conversation(storyId);
+  },
   set_hn_story_read({ storyId, read }) {
     reads.set(storyId, read);
     return { read };
