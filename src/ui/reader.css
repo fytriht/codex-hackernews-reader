@@ -80,7 +80,7 @@ h1 { font-size: 17px; font-weight: 650; line-height: 1.2; letter-spacing: -.025e
 #settings-status:not(:empty) { margin-top: 8px; overflow-wrap: anywhere; }
 .issue-state { padding: 10px 18px; color: var(--muted); font-size: 13px; }
 .issue-state button { margin-top: 7px; }
-.workspace { display: grid; flex: 1; min-height: 0; grid-template: minmax(0, 1fr) / clamp(220px, 24%, 356px) minmax(0, 1fr); }
+.workspace { display: grid; flex: 1; min-height: 0; grid-template: minmax(0, 1fr) / clamp(266px, 24%, 356px) minmax(0, 1fr); }
 .list-pane, .detail { min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
 .list-pane { container-type: size; border-right: 1px solid var(--line); background: var(--list-background); }
 #archive-issues, .today-issue { padding-bottom: 28px; }
