@@ -127,6 +127,9 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
 .detail {
   --reading-gutter: clamp(20px, 4cqw, 44px);
   --reading-width: 760px;
+  --reading-top: clamp(24px, 4.6cqw, 44px);
+  --actions-top: 12px;
+  --actions-gutter: 12px;
   container: story-detail / inline-size;
 }
 .detail:focus-visible { outline-offset: -2px; }
@@ -138,7 +141,7 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
   gap: 15px 12px;
   max-inline-size: calc(var(--reading-width) + 2 * var(--reading-gutter));
   margin-inline: auto;
-  padding: clamp(24px, 4.6cqw, 44px) var(--reading-gutter) 40px;
+  padding: var(--reading-top) var(--reading-gutter) 40px;
 }
 .story-header { grid-area: title; min-width: 0; }
 #story-title { font-size: clamp(25px, 4cqw, 34px); font-weight: var(--weight-semibold); line-height: 1.13; letter-spacing: -.035em; text-wrap: pretty; overflow-wrap: anywhere; }
@@ -152,7 +155,8 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
 .story-controls {
   grid-area: controls;
   position: relative;
-  inset-inline-end: min(0px, calc((var(--reading-width) + 2 * var(--reading-gutter) - 100cqw) / 2));
+  inset-block-start: calc(var(--actions-top) - var(--reading-top));
+  inset-inline-end: calc(var(--actions-gutter) - max(var(--reading-gutter), (100cqw - var(--reading-width)) / 2));
   z-index: 1;
   display: flex;
   justify-content: flex-end;
@@ -162,7 +166,7 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
 .story-actions-toggle svg { width: 20px; height: 20px; }
 .story-actions-toggle[aria-expanded="true"] { background: var(--selected); }
 .story-actions {
-  inline-size: min(236px, calc(100cqw - 2 * var(--reading-gutter)));
+  inline-size: min(236px, calc(100cqw - 2 * var(--actions-gutter)));
   padding: 5px;
   border: 1px solid var(--control-line);
   border-radius: 15px;
@@ -264,9 +268,11 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
     grid-template-rows: max-content 1fr;
     column-gap: 20px;
     max-inline-size: none;
-    padding-inline: 20px;
+    padding-block-start: var(--actions-top);
+    padding-inline: var(--actions-gutter);
   }
-  .story-controls { position: sticky; inset-block-start: 16px; inset-inline-end: auto; }
+  .story-header { margin-block-start: calc(var(--reading-top) - var(--actions-top)); }
+  .story-controls { position: sticky; inset-block-start: var(--actions-top); inset-inline-end: auto; }
   .story-actions-toggle { display: none; }
   .story-actions { inline-size: var(--actions-width); }
 }
@@ -281,13 +287,13 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
   .welcome, .workspace[data-detail-open] .list-pane, .workspace:not([data-detail-open]) .detail { display: none; }
   .story-layout { display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding-block-start: 0; }
   .story-controls {
-    --actions-inset: var(--reading-gutter);
+    --actions-inset: var(--actions-gutter);
     position: sticky;
     inset-block-start: 0;
     inset-inline-end: auto;
     justify-content: space-between;
     margin-inline: calc(-1 * var(--reading-gutter));
-    padding: 3px var(--reading-gutter);
+    padding: 3px var(--actions-gutter) 3px var(--reading-gutter);
     background: var(--background);
   }
   .back-to-stories { display: inline-flex; align-items: center; gap: 4px; padding-inline-start: 0; }
