@@ -25,6 +25,9 @@ export class ReaderStore {
         id INTEGER PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL, discussion_url TEXT NOT NULL,
         read_at INTEGER, thread_id TEXT UNIQUE, thread_error TEXT
       );
+      CREATE TABLE IF NOT EXISTS archive_issues (
+        date TEXT PRIMARY KEY, stories_json TEXT NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS runs (
         id TEXT PRIMARY KEY, story_id INTEGER NOT NULL REFERENCES stories(id),
         kind TEXT NOT NULL, prompt TEXT NOT NULL, status TEXT NOT NULL,
@@ -64,13 +67,30 @@ export class ReaderStore {
     }
   }
 
-  addIssue(stories) {
+  addIssue(stories, date) {
     const upsert = this.db.prepare(`INSERT INTO stories (id, title, url, discussion_url) VALUES (?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET title = excluded.title, url = excluded.url, discussion_url = excluded.discussion_url
       RETURNING read_at`);
-    return this.transaction(() => stories.map((story) => ({
-      ...story, read: upsert.get(story.id, story.title, story.url, story.discussionUrl).read_at !== null,
-    })));
+    return this.transaction(() => {
+      const rows = stories.map((story) => ({
+        ...story, read: upsert.get(story.id, story.title, story.url, story.discussionUrl).read_at !== null,
+      }));
+      if (date && stories.length) {
+        this.db.prepare(`INSERT INTO archive_issues (date, stories_json) VALUES (?, ?)
+          ON CONFLICT(date) DO UPDATE SET stories_json = excluded.stories_json`).run(date, JSON.stringify(stories));
+      }
+      return rows;
+    });
+  }
+
+  withReadState(stories) {
+    const lookup = this.db.prepare('SELECT read_at FROM stories WHERE id = ?');
+    return stories.map((story) => ({ ...story, read: lookup.get(story.id)?.read_at != null }));
+  }
+
+  cachedIssue(date) {
+    const row = this.db.prepare('SELECT stories_json FROM archive_issues WHERE date = ?').get(date);
+    return row ? this.withReadState(JSON.parse(row.stories_json)) : undefined;
   }
 
   story(id) {

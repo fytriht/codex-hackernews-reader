@@ -60,6 +60,7 @@ function conversation(storyId, after = 0) {
 }
 
 const tools = {
+  get_hn_cached_issues: () => ({ latest: utcDate(), issues: [] }),
   list_hn_issue: ({ date }) => listIssue(date),
   open_hn_story({ storyId }) {
     reads.set(storyId, true);

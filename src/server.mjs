@@ -9,8 +9,8 @@ import { z } from 'zod';
 import packageInfo from '../package.json' with { type: 'json' };
 import { CodexClient } from './codex.mjs';
 import { ReaderConversations } from './conversations.mjs';
-import { isDate } from './dates.mjs';
-import { fetchArchive, loadIssue } from './hn.mjs';
+import { isDate, recentDates, utcDate } from './dates.mjs';
+import { archiveUrl, fetchArchive, loadIssue } from './hn.mjs';
 import { ReaderStore, defaultPrompt } from './store.mjs';
 
 const { version } = packageInfo;
@@ -34,7 +34,10 @@ const dayCache = new Map();
 function loadDay(day) {
   const entry = dayCache.get(day);
   if (entry && entry.until > Date.now()) return entry.value;
-  const value = fetchArchive(day).catch((error) => {
+  const value = fetchArchive(day).then((stories) => {
+    if (stories.length) store.addIssue(stories, day);
+    return stories;
+  }).catch((error) => {
     if (dayCache.get(day)?.value === value) dayCache.delete(day);
     throw error;
   });
@@ -81,6 +84,15 @@ server.registerTool('open_hn_reader', {
   },
 }, async () => dataResult({}, 'Opened Hacker News Reader.'));
 
+appTool('get_hn_cached_issues', 'Read saved Hacker News issues', {}, () => {
+  const latest = utcDate();
+  const issues = recentDates(latest).flatMap((day) => {
+    const stories = store.cachedIssue(day);
+    return stories ? [{ latest, requestedDate: day, date: day, source: archiveUrl(day), stories }] : [];
+  });
+  return { latest, issues };
+}, { readOnlyHint: true, openWorldHint: false });
+
 server.registerTool('list_hn_issue', {
   title: 'Read Hacker News daily issue',
   description: 'Read the top 10 stories for a UTC date from the Hacker News archive. If the date is omitted, use today, or yesterday if today is not yet available.',
@@ -89,7 +101,7 @@ server.registerTool('list_hn_issue', {
 }, async ({ date }) => {
   try {
     const issue = await loadIssue(date, { loadDay });
-    issue.stories = store.addIssue(issue.stories);
+    issue.stories = store.withReadState(issue.stories);
     return dataResult(issue, JSON.stringify(issue));
   } catch (error) {
     console.error(`[hn-reader] Hacker News archive: ${error.message}`);

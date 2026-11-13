@@ -17,6 +17,33 @@ function setup(t) {
   return store;
 }
 
+test('cached issues survive reopening and use current read state', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'hn-reader-issues-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const file = join(directory, 'test.sqlite3');
+  const date = '2026-11-12';
+  const rankedStory = { ...story, rank: 2, comments: 11 };
+  const first = new ReaderStore(file);
+  try {
+    first.addIssue([rankedStory], date);
+    first.setRead(story.id, true);
+  } finally {
+    first.db.close();
+  }
+
+  const reopened = new ReaderStore(file);
+  try {
+    assert.deepEqual(reopened.cachedIssue(date), [{ ...rankedStory, read: true }]);
+    assert.equal(reopened.cachedIssue('2026-11-11'), undefined);
+    reopened.addIssue([], date);
+    assert.deepEqual(reopened.cachedIssue(date), [{ ...rankedStory, read: true }]);
+    reopened.addIssue([{ ...rankedStory, rank: 1, comments: 20 }], date);
+    assert.deepEqual(reopened.cachedIssue(date), [{ ...rankedStory, rank: 1, comments: 20, read: true }]);
+  } finally {
+    reopened.db.close();
+  }
+});
+
 test('read state is shared across dates and persistent, as are Prompt settings and the first-open reservation', (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'hn-reader-test-'));
   const file = join(directory, 'test.sqlite3');

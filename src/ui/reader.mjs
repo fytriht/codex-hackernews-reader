@@ -67,8 +67,8 @@ function text(id, value) {
   setText(el(id), value);
 }
 
-async function call(name, args = {}) {
-  const result = await app.callServerTool({ name, arguments: args });
+async function call(name, args = {}, options) {
+  const result = await app.callServerTool({ name, arguments: args }, options);
   if (result.isError || !result.structuredContent) {
     throw new Error(result.content?.find((item) => item.type === 'text')?.text ?? 'The request failed. Try again.');
   }
@@ -103,6 +103,25 @@ function liveKey(day = today) {
   return `live:${day}`;
 }
 
+function rememberIssue(key, issue, revision) {
+  issues.set(key, issue);
+  for (const story of issue.stories) rememberRead(story.id, story.read, revision);
+}
+
+async function loadCachedIssues() {
+  const revision = ++readRevision;
+  try {
+    const { latest, issues: saved } = await call('get_hn_cached_issues', {}, { timeout: 3_000 });
+    if (latest > today) today = latest;
+    for (const issue of saved) {
+      const key = issue.date === today ? liveKey() : issue.date;
+      rememberIssue(key, issue, revision);
+    }
+  } catch {
+    // The reader can still start from the network if the local cache is unavailable.
+  }
+}
+
 function loadDate(date) {
   const key = date ?? liveKey();
   if (issueRequests.has(key)) return issueRequests.get(key);
@@ -115,8 +134,14 @@ function loadDate(date) {
     }
     const resultKey = date ?? liveKey(issue.requestedDate);
     if (!date && (issue.requestedDate !== today || (key !== resultKey && (issues.has(resultKey) || issueRequests.has(resultKey))))) return;
-    issues.set(resultKey, issue);
-    for (const story of issue.stories) rememberRead(story.id, story.read, revision);
+    const previous = issues.get(resultKey);
+    // An unpublished or empty response must not replace a saved list for this day.
+    if (previous?.date === issue.requestedDate && previous.stories.length &&
+        (issue.date !== issue.requestedDate || !issue.stories.length)) {
+      issueErrors.add(resultKey);
+      return;
+    }
+    rememberIssue(resultKey, issue, revision);
   }).catch(() => issueErrors.add(key)).finally(() => {
     issueRequests.delete(key);
     renderFeeds();
@@ -126,8 +151,8 @@ function loadDate(date) {
   return request;
 }
 
-function prefetchDates() {
-  const queue = recentDates(today).slice(1).filter((date) => !issues.has(date));
+function prefetchDates({ refreshCached = false } = {}) {
+  const queue = recentDates(today).slice(1).filter((date) => refreshCached || !issues.has(date));
   async function fetchNext() {
     while (queue.length) await loadDate(queue.shift());
   }
@@ -183,12 +208,14 @@ function issueBody(container, date) {
 
 function renderIssueBody(body, issue, error, fallback) {
   const displayed = fallback ? undefined : issue;
+  const hasStories = Boolean(displayed?.stories.length);
   body.range.hidden = !displayed;
   if (displayed) setText(body.range, displayRange(displayed.date) + (body.date ? '' : ' · Updates every minute'));
-  body.status.hidden = !error && Boolean(displayed?.stories.length);
-  setText(body.message, error ? 'Could not load the Hacker News issue. Try again.'
-    : fallback ? 'The live issue is not available yet.'
-      : issue ? 'No stories for this issue.' : 'Loading the Hacker News issue…');
+  body.status.hidden = !error && hasStories;
+  const message = fallback ? 'The live issue is not available yet.'
+    : issue ? 'No stories for this issue.' : 'Loading the Hacker News issue…';
+  const errorMessage = hasStories ? 'Could not refresh. Showing saved stories.' : 'Could not load the Hacker News issue. Try again.';
+  setText(body.message, error ? errorMessage : message);
   body.action.hidden = !error && !fallback;
   if (!body.action.hidden) setText(body.action, error ? 'Retry' : `Open ${displayDate(fallback)} in Archive`);
   if (body.displayed !== displayed) {
@@ -232,8 +259,7 @@ function addArchiveEdition(date) {
 
 function renderArchive() {
   const dates = recentDates(today).slice(1);
-  const unreadByDate = dates.map((date) => issueErrors.has(date) ? undefined
-    : issues.get(date)?.stories.some((story) => !isRead(story.id)));
+  const unreadByDate = dates.map((date) => issues.get(date)?.stories.some((story) => !isRead(story.id)));
   const allRead = unreadByDate.every((unread) => unread === false);
   archiveList.style.setProperty('--edition-count', dates.length);
   for (const [date, edition] of archiveEditions) {
@@ -254,7 +280,7 @@ function renderArchive() {
     const open = edition.manual ?? (unread || feeds.archive.current?.date === date || (allRead && index === 0));
     edition.toggle.setAttribute('aria-expanded', String(open));
     edition.container.hidden = !open;
-    setText(edition.status, error ? 'Unavailable' : !issue ? 'Loading…' : '');
+    setText(edition.status, issue ? '' : error ? 'Unavailable' : 'Loading…');
     updateDot(edition.toggle, unread);
     renderIssueBody(edition.body, issue, error);
   }
@@ -827,12 +853,13 @@ function scheduleRollover() {
 }
 
 app.onhostcontextchanged = setTheme;
-app.connect().then(() => {
+app.connect().then(async () => {
   setTheme(app.getHostContext());
   settingsButton.disabled = false;
+  await loadCachedIssues();
   el('reader-status').hidden = true;
   loadDate(null);
-  prefetchDates();
+  prefetchDates({ refreshCached: true });
   setInterval(refreshLive, 60_000);
   scheduleRollover();
 }).catch(() => text('reader-status', 'Could not connect. Reopen Hacker News Reader from the Codex sidebar.'));
