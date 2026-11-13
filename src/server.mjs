@@ -157,7 +157,7 @@ const settingsValues = z.strictObject({ summaryModel: z.string().min(1), cloudSy
 const settingsOutput = z.strictObject({ values: settingsValues });
 const modelField = z.object({ type: z.literal('string'), title: z.string(), description: z.string(), enum: z.array(z.string()).nonempty() });
 const cloudSyncField = z.object({ type: z.literal('boolean'), title: z.string(), description: z.string() });
-const cloudSyncDescription = 'Sends your Codex email, Hacker News story IDs, and read status to Cloudflare. Anyone who knows your email can read or change the synced status.';
+const cloudSyncDescription = 'Sync your read status across devices. Use the same ChatGPT account and turn on Cloud sync on each device.';
 const settingsProperties = ['summaryModel', 'cloudSyncEnabled'];
 const readerSettingsValues = (account) => ({
   summaryModel: store.summaryModel(),
