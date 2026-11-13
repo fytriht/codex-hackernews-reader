@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { openCodexSession } from './codex.mjs';
+import { defaultSummaryModel } from './store.mjs';
 
 const isCommentary = (item) => item.type === 'agentMessage' && item.phase === 'commentary';
 const isAnswer = (item) => item.type === 'agentMessage' && !isCommentary(item);
@@ -125,6 +126,10 @@ export class ReaderConversations {
   }
 
   async recover(run) {
+    if (run.error) {
+      this.store.finish(run, 'failed', run.error);
+      return;
+    }
     const { thread_id: threadId } = this.store.story(run.story_id);
     if (threadId) {
       const history = await this.codex.history(threadId);
@@ -161,13 +166,15 @@ export class ReaderConversations {
 
   async generateTurn(run, writer) {
     const story = this.store.story(run.story_id);
+    const model = run.kind === 'summary' ? this.store.summaryModel() : defaultSummaryModel;
+    const options = await writer.modelOptions(model);
     let threadId = story.thread_id;
     if (!threadId) {
-      threadId = await writer.newThread(story.title);
+      threadId = await writer.newThread(story.title, options);
       this.store.attachThread(run, threadId);
     } else {
       try {
-        await writer.resume(threadId);
+        await writer.resume(threadId, options);
         this.store.setThreadError(story.id, threadId, null);
       } catch (error) {
         if (error.message.includes('already has an active writer')) {
@@ -180,13 +187,19 @@ export class ReaderConversations {
     }
 
     const commentary = new Set();
-    let rejectedModel = false;
-    const turn = await writer.run(threadId, run, (method, params) => {
+    let rerouted = false;
+    const modelError = `Codex could not use ${model}. Choose another summary model in the plugin’s Settings and try again.`;
+    const rejectedTurn = { status: 'failed', error: { message: modelError } };
+    const turn = await writer.run(threadId, run, options, (method, params) => {
       if (!this.store.owns(run)) throw new Error('This response is being recovered.');
       const item = params.item;
       if (method === 'turn/started') this.store.bindTurn(run, params.turn.id);
-      if (method === 'model/rerouted' && params.fromModel !== params.toModel) rejectedModel = true;
-      if (rejectedModel) return;
+      if (rerouted) return;
+      if (method === 'model/rerouted' && params.toModel !== model) {
+        this.store.rejectOutput(run, modelError);
+        rerouted = true;
+        return;
+      }
       if (method === 'item/started' || method === 'item/completed') {
         const finished = method === 'item/completed';
         if (isCommentary(item)) {
@@ -201,13 +214,14 @@ export class ReaderConversations {
       } else if (method === 'item/reasoning/summaryTextDelta') {
         this.store.recordProgress(run.id, `${params.itemId}/${params.summaryIndex}`, 'note', params.delta, true);
       }
+    }).catch((error) => {
+      if (rerouted) return rejectedTurn;
+      throw error;
     });
 
-    if (rejectedModel || turn.rerouted) {
-      this.store.clearOutput(run.id);
-      return { status: 'failed', error: { message: 'Codex could not keep GPT‑6.1 Terra Fast. The response was stopped.' } };
-    }
+    if (rerouted) return rejectedTurn;
     this.store.bindTurn(run, turn.id);
+    if (turn.status === 'failed' && turn.error?.codexErrorInfo === 'modelNotFound') return rejectedTurn;
     this.restoreItems(run.id, turn.items);
     return turn;
   }

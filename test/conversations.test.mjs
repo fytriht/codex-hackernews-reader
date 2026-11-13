@@ -3,9 +3,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { CodexClient, effort, model, openCodexSession, serviceTier } from '../src/codex.mjs';
+import { CodexClient, openCodexSession } from '../src/codex.mjs';
 import { ReaderConversations } from '../src/conversations.mjs';
-import { ReaderStore, defaultPrompt } from '../src/store.mjs';
+import { ReaderStore, defaultPrompt, defaultSummaryModel } from '../src/store.mjs';
 
 const story = { id: 42, title: 'Example HN story', url: 'https://example.com/story', discussionUrl: 'https://news.ycombinator.com/item?id=42' };
 const requestId = 'd9b0a4d4-1408-4abe-94dd-b2ea92af5302';
@@ -44,7 +44,7 @@ test('cached issues survive reopening and use current read state', (t) => {
   }
 });
 
-test('read state is shared across dates and persistent, as are Prompt settings and the first-open reservation', (t) => {
+test('read state, summary settings, and the first-open reservation are shared across store instances', (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'hn-reader-test-'));
   const file = join(directory, 'test.sqlite3');
   const first = new ReaderStore(file);
@@ -52,6 +52,9 @@ test('read state is shared across dates and persistent, as are Prompt settings a
   t.after(() => { first.db.close(); other.db.close(); rmSync(directory, { recursive: true, force: true }); });
   assert.equal(first.addIssue([story])[0].read, false);
   assert.equal(first.prompt(), defaultPrompt);
+  assert.equal(first.summaryModel(), defaultSummaryModel);
+  first.saveSummaryModel('gpt-6.1-sol');
+  assert.equal(other.summaryModel(), 'gpt-6.1-sol');
   assert.throws(() => first.savePrompt('Read {article_url}'), /Include both/);
   first.savePrompt('看 {帖子链接}；讨论见 {评论链接}。');
   const run = first.open(story.id, 'one');
@@ -65,6 +68,7 @@ test('read state is shared across dates and persistent, as are Prompt settings a
   assert.equal(other.open(story.id, 'two'), null);
   assert.equal(first.addIssue([story])[0].read, true);
   assert.equal(other.savePrompt(null), defaultPrompt);
+  assert.equal(first.summaryModel(), 'gpt-6.1-sol');
   assert.equal(first.latestRun(story.id).prompt, run.prompt);
   const newStory = { ...story, id: 43 };
   other.addIssue([newStory]);
@@ -75,14 +79,20 @@ test('read state is shared across dates and persistent, as are Prompt settings a
 
 test('opening a story twice starts one summary, which streams deltas and reconciles the final text', async (t) => {
   const store = setup(t);
+  store.saveSummaryModel('gpt-6.1-sol');
   const started = [];
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
   const codex = {
-    newThread: async () => 'thread-42',
+    modelOptions: async (model) => ({ model }),
+    newThread: async (_title, { model }) => {
+      assert.equal(model, 'gpt-6.1-sol');
+      store.saveSummaryModel(defaultSummaryModel);
+      return 'thread-42';
+    },
     release: async () => {},
-    async run(id, run, onEvent) {
-      started.push([id, run.kind, run.prompt]);
+    async run(id, run, { model }, onEvent) {
+      started.push([id, run.kind, model]);
       onEvent('turn/started', { turn: { id: `turn-${run.kind}` } });
       const note = { id: 'note', type: 'agentMessage', phase: 'commentary' };
       const web = { id: 'web', type: 'mcpToolCall', tool: 'search_service.web_run' };
@@ -120,7 +130,7 @@ test('opening a story twice starts one summary, which streams deltas and reconci
   assert.deepEqual(final.progress.map(({ text }) => text), [
     '正在读取两处来源。', 'Search original article', 'Search Hacker News discussion', 'search_service.web_run', '核对来源',
   ]);
-  assert.deepEqual(started.map(([id, kind]) => [id, kind]), [['thread-42', 'summary']]);
+  assert.deepEqual(started, [['thread-42', 'summary', 'gpt-6.1-sol']]);
 });
 
 test('an expired run restores a completed turn instead of generating another one', async (t) => {
@@ -145,12 +155,29 @@ test('an expired run restores a completed turn instead of generating another one
   assert.deepEqual(restored.progress.map(({ text }) => text), ['核对来源']);
 });
 
+test('recovering a rerouted run keeps it failed without restoring the rejected output', async (t) => {
+  const store = setup(t);
+  const run = store.open(story.id, 'stopped-process');
+  store.attachThread(run, 'thread-42');
+  store.record(run.id, 'answer', 'delta', 'Partial answer');
+  store.rejectOutput(run, 'Choose another summary model.');
+  store.db.prepare('UPDATE runs SET lease_until = 0').run();
+  const reader = new ReaderConversations(store, {});
+  reader.read(story.id);
+  await reader.tasks.get(story.id);
+  const result = reader.read(story.id);
+  assert.equal(result.turns[0].status, 'failed');
+  assert.equal(result.turns[0].error, 'Choose another summary model.');
+  assert.deepEqual(result.events.map(({ kind }) => kind), ['remove']);
+});
+
 test('interrupted summaries can retry, but a missing bound thread is never replaced', async (t) => {
   const store = setup(t);
   const run = store.open(story.id, 'stopped-process');
   store.attachThread(run, 'missing-thread');
   store.finish(run, 'interrupted');
   const reader = new ReaderConversations(store, {}, () => ({
+    modelOptions: async (model) => ({ model }),
     resume: async () => { throw new Error('Thread not found'); },
     release: async () => {},
   }));
@@ -162,6 +189,51 @@ test('interrupted summaries can retry, but a missing bound thread is never repla
   assert.match(result.error, /Could not resume/);
 });
 
+test('a summary retry uses the latest model in the same session and discards rerouted output', async (t) => {
+  const store = setup(t);
+  const previous = store.open(story.id, 'previous-process');
+  store.attachThread(previous, 'thread-42');
+  store.finish(previous, 'interrupted');
+  store.saveSummaryModel('gpt-6.1-sol');
+  const calls = [];
+  const client = new CodexClient('.');
+  client.connect = async () => {};
+  client.request = async (method, params) => {
+    if (method === 'model/list') return { data: [{ model: 'gpt-6.1-sol', defaultReasoningEffort: 'low' }] };
+    calls.push([method, params]);
+    if (method === 'turn/start') {
+      const turn = { id: 'turn-42' };
+      const event = (method, params) => client.receive({ method, params: { threadId: 'thread-42', turnId: turn.id, ...params } });
+      event('turn/started', { turn });
+      event('model/rerouted', { fromModel: defaultSummaryModel, toModel: 'gpt-6.1-sol' });
+      event('item/agentMessage/delta', { itemId: 'answer', delta: 'Partial answer' });
+      assert.equal(store.conversation(story.id).events.at(-1).text, 'Partial answer');
+      event('model/rerouted', { fromModel: 'gpt-6.1-sol', toModel: 'gpt-6-luna' });
+      event('item/agentMessage/delta', { itemId: 'answer', delta: 'Rerouted answer' });
+      event('turn/completed', { turn: { ...turn, status: 'interrupted' } });
+      return { turn };
+    }
+    return {};
+  };
+  const reader = new ReaderConversations(store, client, () => client);
+  reader.retry(story.id, previous.id, requestId);
+  await reader.tasks.get(story.id);
+  const result = reader.read(story.id);
+  assert.equal(result.threadId, 'thread-42');
+  assert.deepEqual(calls.map(([method]) => method), ['thread/resume', 'turn/start', 'turn/interrupt']);
+  const [, resume] = calls[0];
+  const [, turn] = calls[1];
+  assert.equal(resume.model, 'gpt-6.1-sol');
+  assert.equal(resume.serviceTier, null);
+  assert.equal(resume.config.model_reasoning_effort, 'low');
+  assert.equal(turn.model, 'gpt-6.1-sol');
+  assert.equal(turn.effort, 'low');
+  assert.equal(turn.serviceTierForTurn, 'default');
+  assert.equal(result.turns.at(-1).status, 'failed');
+  assert.match(result.turns.at(-1).error, /Choose another summary model/);
+  assert.deepEqual(result.events.map(({ kind }) => kind), ['remove']);
+});
+
 test('regenerating resends the original prompt in a new session and hides the previous output', async (t) => {
   const store = setup(t);
   const previous = store.open(story.id, 'previous-process');
@@ -171,16 +243,21 @@ test('regenerating resends the original prompt in a new session and hides the pr
   store.recordProgress(previous.id, 'search', 'activity', 'Old search');
   store.finish(previous, 'completed');
   store.savePrompt('Summarize {article_url} and {discussion_url} again.');
+  store.saveSummaryModel('gpt-6-luna');
   store.setRead(story.id, false);
   const original = store.conversation(story.id);
   const history = Promise.withResolvers();
   const answer = Promise.withResolvers();
   const sent = [];
   const reader = new ReaderConversations(store, { history: () => history.promise }, () => ({
-    newThread: async () => 'new-thread',
+    modelOptions: async (model) => ({ model }),
+    newThread: async (_title, { model }) => {
+      assert.equal(model, 'gpt-6-luna');
+      return 'new-thread';
+    },
     release: async () => {},
-    async run(threadId, run) {
-      sent.push([threadId, run.prompt]);
+    async run(threadId, run, { model }) {
+      sent.push([threadId, run.prompt, model]);
       await answer.promise;
       return { id: 'new-turn', status: 'completed', items: [{ id: 'answer', type: 'agentMessage', text: '新摘要' }] };
     },
@@ -202,7 +279,7 @@ test('regenerating resends the original prompt in a new session and hides the pr
   answer.resolve();
   await Promise.all([reader.tasks.get(story.id), restoring]);
   const result = reader.read(story.id, original.cursor);
-  assert.deepEqual(sent, [['new-thread', previous.prompt]]);
+  assert.deepEqual(sent, [['new-thread', previous.prompt, 'gpt-6-luna']]);
   assert.deepEqual(result.events.map(({ text }) => text), ['新摘要']);
   assert.equal(result.turns[0].status, 'completed');
   assert.equal(result.error, null);
@@ -220,6 +297,7 @@ test('the original Desktop session opens only after the writer releases it', asy
   const releasing = Promise.withResolvers();
   t.after(() => writerStopped.resolve());
   const reader = new ReaderConversations(store, {}, () => ({
+    modelOptions: async (model) => ({ model }),
     newThread: async () => requestId,
     run: async () => {
       now = finishedAt;
@@ -242,16 +320,27 @@ test('the original Desktop session opens only after the writer releases it', asy
   await reader.openSession(story.id, launch);
 });
 
-test('the model check requires both Fast and Medium for Terra', async () => {
+test('the model catalog reads all pages and chooses compatible speed and reasoning', async () => {
   const client = new CodexClient('.');
   client.connect = async () => {};
-  client.request = async () => ({ data: [{ model, serviceTiers: [] }] });
-  await assert.rejects(client.checkModel(), /Terra Fast/);
-  const terra = { model, serviceTiers: [{ id: serviceTier }], supportedReasoningEfforts: [{ reasoningEffort: 'high' }] };
-  client.request = async () => ({ data: [terra] });
-  await assert.rejects(client.checkModel(), /Medium reasoning/);
-  terra.supportedReasoningEfforts.push({ reasoningEffort: effort });
-  await client.checkModel();
+  const compatible = { model: 'gpt-6-luna', serviceTiers: [], defaultReasoningEffort: 'low' };
+  const terra = {
+    model: defaultSummaryModel, serviceTiers: [{ id: 'priority' }],
+    defaultReasoningEffort: 'low', supportedReasoningEfforts: [{ reasoningEffort: 'medium' }],
+  };
+  client.request = async (method, { cursor, includeHidden }) => {
+    assert.equal(method, 'model/list');
+    assert.equal(includeHidden, false);
+    if (cursor === 'next') return { data: [compatible], nextCursor: null };
+    assert.equal(cursor, undefined);
+    return { data: [terra, { model: 'hidden', hidden: true }, { model: 'image-only', inputModalities: ['image'] }], nextCursor: 'next' };
+  };
+  assert.deepEqual(await client.listModels(), [terra, compatible]);
+  assert.deepEqual(await client.modelOptions(defaultSummaryModel), { model: defaultSummaryModel, serviceTier: 'priority', effort: 'medium' });
+  assert.deepEqual(await client.modelOptions(compatible.model), { model: compatible.model, serviceTier: null, effort: 'low' });
+  await assert.rejects(client.modelOptions('hidden'), /plugin’s Settings/);
+  client.request = async () => { throw new Error('offline'); };
+  await assert.rejects(client.listModels(), /try again/);
 });
 
 test('the desktop launcher targets a bound Codex thread and rejects missing or malformed IDs', async () => {

@@ -131,6 +131,53 @@ appTool('get_hn_reader_settings', 'Read reader settings', {}, () => ({ prompt: s
 appTool('set_hn_summary_prompt', 'Save summary prompt', { prompt: z.string().trim().min(1).max(6_000).nullable() },
   ({ prompt }) => ({ prompt: store.savePrompt(prompt) }), { readOnlyHint: false, destructiveHint: false });
 
+const settings = { readTool: 'settings.read', updateTool: 'settings.update' };
+server.server.registerCapabilities({
+  extensions: { 'openai/settings': settings },
+  experimental: { 'openai/settings': settings },
+});
+
+const settingsValues = z.strictObject({ summaryModel: z.string().min(1) });
+const settingsOutput = z.strictObject({ values: settingsValues });
+const modelField = z.object({ type: z.literal('string'), title: z.string(), description: z.string(), enum: z.array(z.string()).nonempty() });
+const localReadOnly = { readOnlyHint: true, openWorldHint: false };
+server.registerTool(settings.readTool, {
+  inputSchema: z.strictObject({}),
+  outputSchema: settingsOutput.extend({
+    schema: z.object({ type: z.literal('object'), properties: z.object({ summaryModel: modelField }) }),
+    layout: z.array(z.object({
+      kind: z.literal('group'), title: z.string(),
+      items: z.array(z.object({ kind: z.literal('property'), property: z.literal('summaryModel') })),
+    })),
+  }),
+  annotations: localReadOnly,
+}, async () => {
+  const models = new Set((await codex.listModels()).map(({ model }) => model));
+  const summaryModel = store.summaryModel();
+  const description = models.has(summaryModel)
+    ? 'Used for new summaries, regenerations, and retries.'
+    : models.size
+      ? 'The current model is unavailable in Codex. Choose another model.'
+      : 'No summary models are available. Check your Codex sign-in and reopen Settings.';
+  models.add(summaryModel);
+  return dataResult({
+    schema: { type: 'object', properties: {
+      summaryModel: { type: 'string', title: 'Summary model', description, enum: [...models] },
+    } },
+    values: { summaryModel },
+    layout: [{ kind: 'group', title: 'Summaries', items: [{ kind: 'property', property: 'summaryModel' }] }],
+  });
+});
+
+server.registerTool(settings.updateTool, {
+  inputSchema: z.strictObject({ set: settingsValues }),
+  outputSchema: settingsOutput,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+}, async ({ set: { summaryModel } }) => {
+  await codex.modelOptions(summaryModel);
+  return dataResult({ values: { summaryModel: store.saveSummaryModel(summaryModel) } });
+});
+
 process.once('exit', () => conversations.close());
 process.stdin.once('end', () => conversations.close());
 server.connect(new StdioServerTransport()).catch((error) => {

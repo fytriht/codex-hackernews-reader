@@ -4,6 +4,7 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 export const defaultPrompt = '请阅读 {article_url} 和 {discussion_url}，用简体中文总结原文与 Hacker News 讨论。区分原文结论和评论者观点，附上关键来源链接，并说明哪些来源无法读取。提到 Hacker News 时使用全称。';
+export const defaultSummaryModel = 'gpt-6.1-terra';
 const previousDefaults = new Set([
   '请阅读 {article_url} 和 {discussion_url}，用简体中文总结原文与 HN 讨论。区分原文结论和评论者观点，附上关键来源链接，并说明哪些来源无法读取。',
   'Read {article_url} and {discussion_url}. Summarize the article and the HN discussion in Simplified Chinese. Distinguish the article’s conclusions from commenters’ opinions, link to key sources, and note which sources you could not read.',
@@ -119,6 +120,15 @@ export class ReaderStore {
     return prompt;
   }
 
+  summaryModel() {
+    return this.db.prepare("SELECT value FROM settings WHERE key = 'summary_model'").get()?.value ?? defaultSummaryModel;
+  }
+
+  saveSummaryModel(model) {
+    this.db.prepare("INSERT INTO settings VALUES ('summary_model', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(model);
+    return model;
+  }
+
   latestRun(id) {
     return this.db.prepare('SELECT * FROM runs WHERE story_id = ? ORDER BY rowid DESC LIMIT 1').get(id);
   }
@@ -219,10 +229,16 @@ export class ReaderStore {
     });
   }
 
-  clearOutput(runId) {
-    const items = this.db.prepare('SELECT DISTINCT item_id FROM events WHERE run_id = ?').all(runId);
-    for (const { item_id } of items) this.record(runId, item_id, 'remove', '');
-    this.db.prepare('DELETE FROM run_progress WHERE run_id = ?').run(runId);
+  rejectOutput(run, error) {
+    this.transaction(() => {
+      if (!this.owns(run)) throw new Error('This response is being recovered.');
+      this.db.prepare('UPDATE runs SET error = ? WHERE id = ?').run(error, run.id);
+      const items = this.db.prepare('SELECT DISTINCT item_id FROM events WHERE run_id = ?').all(run.id);
+      this.db.prepare('DELETE FROM events WHERE run_id = ?').run(run.id);
+      const remove = this.db.prepare("INSERT INTO events (run_id, item_id, kind, text) VALUES (?, ?, 'remove', '')");
+      for (const { item_id } of items) remove.run(run.id, item_id);
+      this.db.prepare('DELETE FROM run_progress WHERE run_id = ?').run(run.id);
+    });
   }
 
   recordProgress(runId, itemId, kind, text, append = false) {
