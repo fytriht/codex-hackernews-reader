@@ -18,6 +18,9 @@ const summaryDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', time
 const summaryTime = new Intl.DateTimeFormat('en-US', { timeStyle: 'short', hourCycle: 'h23', timeZone: 'Asia/Shanghai' });
 const messages = el('messages');
 const storyTitle = el('story-title');
+const storyControls = el('story-controls');
+const storyActions = el('story-actions');
+const storyActionsToggle = el('toggle-story-actions');
 const summaryGenerated = el('summary-generated');
 const summaryGeneratedAt = el('summary-generated-at');
 const sessionAction = el('session-action');
@@ -344,7 +347,14 @@ async function changeRead(current, read) {
   }
 }
 
+function closeStoryActions(restoreFocus = false) {
+  if (storyActionsToggle.getAttribute('aria-expanded') !== 'true') return;
+  storyActionsToggle.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) storyActionsToggle.focus({ preventScroll: true });
+}
+
 function showStory(current) {
+  closeStoryActions();
   clearTimeout(pollTimer);
   if (view) {
     for (const { parts } of view.rendered.values()) {
@@ -721,6 +731,7 @@ el('show-archive').addEventListener('click', () => showFeed('archive'));
 el('show-today').addEventListener('click', () => showFeed('today'));
 el('back-to-stories').addEventListener('click', () => {
   if (!view) return;
+  closeStoryActions();
   view.scrollTop = detail.scrollTop;
   feeds[feed].detailOpen = false;
   el('workspace').removeAttribute('data-detail-open');
@@ -730,6 +741,31 @@ el('back-to-stories').addEventListener('click', () => {
   const selected = !edition?.container.hidden && body?.stories.querySelector('.story[aria-pressed="true"]');
   (selected || edition?.toggle || el(`show-${feed}`)).focus({ preventScroll: true });
 });
+storyActionsToggle.addEventListener('click', () => {
+  if (storyActionsToggle.getAttribute('aria-expanded') === 'true') closeStoryActions(true);
+  else {
+    storyActionsToggle.setAttribute('aria-expanded', 'true');
+    storyActionsToggle.focus({ preventScroll: true });
+  }
+});
+storyActions.addEventListener('click', (event) => {
+  if (event.target.closest('.story-action:not(:disabled)')) closeStoryActions(true);
+}, { capture: true });
+storyControls.addEventListener('focusout', (event) => {
+  if (event.relatedTarget && !storyControls.contains(event.relatedTarget)) closeStoryActions();
+});
+storyControls.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || event.isComposing || storyActionsToggle.getAttribute('aria-expanded') !== 'true') return;
+  event.preventDefault();
+  event.stopPropagation();
+  closeStoryActions(true);
+});
+document.addEventListener('pointerdown', (event) => {
+  if (!storyControls.contains(event.target)) closeStoryActions();
+});
+new ResizeObserver(() => {
+  if (!storyActionsToggle.getClientRects().length) closeStoryActions();
+}).observe(detail);
 el('retry-connection').addEventListener('click', () => {
   if (!view || view.pending) return;
   if (view.opened) updateConversation(view, 'get_hn_conversation', { refresh: true });
