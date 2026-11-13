@@ -232,6 +232,9 @@ function addArchiveEdition(date) {
 
 function renderArchive() {
   const dates = recentDates(today).slice(1);
+  const unreadByDate = dates.map((date) => issueErrors.has(date) ? undefined
+    : issues.get(date)?.stories.some((story) => !isRead(story.id)));
+  const allRead = unreadByDate.every((unread) => unread === false);
   archiveList.style.setProperty('--edition-count', dates.length);
   for (const [date, edition] of archiveEditions) {
     if (dates.includes(date)) continue;
@@ -246,13 +249,13 @@ function renderArchive() {
     edition.section.style.setProperty('--edition-index', index);
     const issue = issues.get(date);
     const error = issueErrors.has(date);
-    const unread = issue?.stories.some((story) => !isRead(story.id));
+    const unread = unreadByDate[index];
     // Keep the issue being read open even when its last unread story was just opened.
-    const open = edition.manual ?? (unread || feeds.archive.current?.date === date);
+    const open = edition.manual ?? (unread || feeds.archive.current?.date === date || (allRead && index === 0));
     edition.toggle.setAttribute('aria-expanded', String(open));
     edition.container.hidden = !open;
     setText(edition.status, error ? 'Unavailable' : !issue ? 'Loading…' : '');
-    updateDot(edition.toggle, error ? undefined : unread);
+    updateDot(edition.toggle, unread);
     renderIssueBody(edition.body, issue, error);
   }
 }

@@ -23,7 +23,7 @@ npm run reinstall
 
 ## 榜单和会话
 
-- 榜单沿用 [Hacker News 归档](https://news.ycombinator.com/front) 的顺序，按 UTC 日期归档，并在界面显示 UTC+8 时间范围。默认进入 **Archive**，最近七期各自开合：有未读的榜单默认展开，展开后显示完整榜单；读完正在看的那期时，切到别期文章后才会自动收起，手动开合优先。
+- 榜单沿用 [Hacker News 归档](https://news.ycombinator.com/front) 的顺序，按 UTC 日期归档，并在界面显示 UTC+8 时间范围。默认进入 **Archive**，最近七期各自开合：有未读的榜单默认展开，全部已读时默认展开最新一期。展开后显示完整榜单；正在看的那期会保持展开，手动开合优先。
 - **Today · Live** 每分钟刷新，入口不显示未读数。当天榜单尚未发布时，可从 Today 跳到 Archive 的上一期；网络错误可重试。来回切换保留两边的选中文章和阅读位置。
 - 有未读帖子的日期和未读帖子都显示圆点。打开帖子即记为已读，可以用 **Mark as unread** 恢复未读，状态跨榜单共享。首次打开帖子会创建持久 Codex 会话。在 macOS 上，摘要生成完成后可点 **Open Codex session** 打开同一会话继续追问。摘要使用 GPT‑6.1 Terra、Medium 推理和 Fast 速度。
 - 点击 **Regenerate summary** 会新建 Codex 会话并重发该帖子的原始提示词。阅读器切换到新摘要和新会话，旧会话仍可在 Codex 历史中找到。**Retry summary** 会复用已创建的会话。
