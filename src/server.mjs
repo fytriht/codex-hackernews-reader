@@ -12,6 +12,8 @@ import { ReaderConversations } from './conversations.mjs';
 import { isDate, recentDates, utcDate } from './dates.mjs';
 import { archiveUrl, fetchArchive, loadIssue } from './hn.mjs';
 import { ReaderStore, defaultPrompt } from './store.mjs';
+import { ReaderReadSync, cloudSyncSignIn } from './read-sync.mjs';
+import { maxQueryIds, readSyncPath } from './read-sync-protocol.mjs';
 
 const { version } = packageInfo;
 const ui = `ui://hn-reader/v${version.replace(/^0\./, '')}.html`;
@@ -24,6 +26,13 @@ const server = new McpServer({
 const dataDir = process.env.HN_DATA_DIR || join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'codex-hn-reader');
 const store = new ReaderStore(join(dataDir, 'reader.sqlite3'));
 const codex = new CodexClient(dataDir);
+const syncOrigin = process.env.HN_READ_SYNC_ORIGIN || 'https://hn-reader-sync.fytriht.workers.dev';
+const syncEndpoint = new URL(readSyncPath, syncOrigin);
+if (syncEndpoint.protocol !== 'https:' &&
+    !(syncEndpoint.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(syncEndpoint.hostname))) {
+  throw new Error('The read sync endpoint must use HTTPS.');
+}
+const readSync = new ReaderReadSync(store, codex, syncEndpoint);
 const conversations = new ReaderConversations(store, codex, () => new CodexClient(dataDir));
 const readOnly = { readOnlyHint: true, openWorldHint: true };
 const date = z.string().refine(isDate, 'Expected a calendar date in YYYY-MM-DD format');
@@ -84,10 +93,11 @@ server.registerTool('open_hn_reader', {
   },
 }, async () => dataResult({}, 'Opened Hacker News Reader.'));
 
-appTool('get_hn_cached_issues', 'Read saved Hacker News issues', {}, () => {
+appTool('get_hn_cached_issues', 'Read saved Hacker News issues', {}, async () => {
+  const { key } = await readSync.account();
   const latest = utcDate();
   const issues = recentDates(latest).flatMap((day) => {
-    const stories = store.cachedIssue(day);
+    const stories = store.cachedIssue(day, key);
     return stories ? [{ latest, requestedDate: day, date: day, source: archiveUrl(day), stories }] : [];
   });
   return { latest, issues };
@@ -101,7 +111,8 @@ server.registerTool('list_hn_issue', {
 }, async ({ date }) => {
   try {
     const issue = await loadIssue(date, { loadDay });
-    issue.stories = store.withReadState(issue.stories);
+    const { key } = await readSync.account();
+    issue.stories = store.withReadState(issue.stories, key);
     return dataResult(issue, JSON.stringify(issue));
   } catch (error) {
     console.error(`[hn-reader] Hacker News archive: ${error.message}`);
@@ -110,9 +121,14 @@ server.registerTool('list_hn_issue', {
 });
 
 const generate = { readOnlyHint: false, destructiveHint: false, openWorldHint: true };
-appTool('open_hn_story', 'Open story conversation', { storyId }, ({ storyId }) => conversations.open(storyId), generate);
+appTool('open_hn_story', 'Open story conversation', { storyId }, async ({ storyId }) => (
+  conversations.open(storyId, (await readSync.account()).key)
+), generate);
 appTool('set_hn_story_read', 'Set story read state', { storyId, read: z.boolean() },
-  ({ storyId, read }) => store.setRead(storyId, read), { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+  async ({ storyId, read }) => store.setRead(storyId, read, (await readSync.account()).key),
+  { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+appTool('sync_hn_read_state', 'Sync story read status', { storyIds: z.array(storyId).max(maxQueryIds) },
+  ({ storyIds }) => readSync.sync([...new Set(storyIds)]), generate);
 appTool('open_hn_session', 'Open Codex session', { storyId }, async ({ storyId }) => {
   await conversations.openSession(storyId);
   return {};
@@ -137,23 +153,32 @@ server.server.registerCapabilities({
   experimental: { 'openai/settings': settings },
 });
 
-const settingsValues = z.strictObject({ summaryModel: z.string().min(1) });
+const settingsValues = z.strictObject({ summaryModel: z.string().min(1), cloudSyncEnabled: z.boolean() });
 const settingsOutput = z.strictObject({ values: settingsValues });
 const modelField = z.object({ type: z.literal('string'), title: z.string(), description: z.string(), enum: z.array(z.string()).nonempty() });
+const cloudSyncField = z.object({ type: z.literal('boolean'), title: z.string(), description: z.string() });
+const cloudSyncDescription = 'Sends your Codex email, Hacker News story IDs, and read status to Cloudflare. Anyone who knows your email can read or change the synced status.';
+const settingsProperties = ['summaryModel', 'cloudSyncEnabled'];
+const readerSettingsValues = (account) => ({
+  summaryModel: store.summaryModel(),
+  cloudSyncEnabled: Boolean(store.readSyncAccount(account.key)?.enabled),
+});
 const localReadOnly = { readOnlyHint: true, openWorldHint: false };
 server.registerTool(settings.readTool, {
   inputSchema: z.strictObject({}),
   outputSchema: settingsOutput.extend({
-    schema: z.object({ type: z.literal('object'), properties: z.object({ summaryModel: modelField }) }),
+    schema: z.object({ type: z.literal('object'), properties: z.object({ summaryModel: modelField, cloudSyncEnabled: cloudSyncField }) }),
     layout: z.array(z.object({
       kind: z.literal('group'), title: z.string(),
-      items: z.array(z.object({ kind: z.literal('property'), property: z.literal('summaryModel') })),
+      items: z.array(z.object({ kind: z.literal('property'), property: z.enum(settingsProperties) })),
     })),
   }),
   annotations: localReadOnly,
 }, async () => {
-  const models = new Set((await codex.listModels()).map(({ model }) => model));
-  const summaryModel = store.summaryModel();
+  const [catalog, account] = await Promise.all([codex.listModels(), readSync.account()]);
+  const models = new Set(catalog.map(({ model }) => model));
+  const values = readerSettingsValues(account);
+  const { summaryModel } = values;
   const description = models.has(summaryModel)
     ? 'Used for new summaries, regenerations, and retries.'
     : models.size
@@ -163,19 +188,27 @@ server.registerTool(settings.readTool, {
   return dataResult({
     schema: { type: 'object', properties: {
       summaryModel: { type: 'string', title: 'Summary model', description, enum: [...models] },
+      cloudSyncEnabled: { type: 'boolean', title: 'Cloud sync', description: account.email ? cloudSyncDescription : cloudSyncSignIn },
     } },
-    values: { summaryModel },
-    layout: [{ kind: 'group', title: 'Summaries', items: [{ kind: 'property', property: 'summaryModel' }] }],
+    values,
+    layout: [
+      { kind: 'group', title: 'Summaries', items: [{ kind: 'property', property: 'summaryModel' }] },
+      { kind: 'group', title: 'Reading', items: [{ kind: 'property', property: 'cloudSyncEnabled' }] },
+    ],
   });
 });
 
 server.registerTool(settings.updateTool, {
-  inputSchema: z.strictObject({ set: settingsValues }),
+  inputSchema: z.strictObject({ set: settingsValues.partial().refine((set) => Object.keys(set).length > 0, 'Set at least one setting.') }),
   outputSchema: settingsOutput,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-}, async ({ set: { summaryModel } }) => {
-  await codex.modelOptions(summaryModel);
-  return dataResult({ values: { summaryModel: store.saveSummaryModel(summaryModel) } });
+}, async ({ set: { summaryModel, cloudSyncEnabled } }) => {
+  const account = await readSync.account();
+  if (cloudSyncEnabled && !account.email) return { isError: true, content: [{ type: 'text', text: cloudSyncSignIn }] };
+  if (summaryModel !== undefined) await codex.modelOptions(summaryModel);
+  if (cloudSyncEnabled !== undefined && account.email) readSync.setEnabled(account, cloudSyncEnabled);
+  if (summaryModel !== undefined) store.saveSummaryModel(summaryModel);
+  return dataResult({ values: readerSettingsValues(account) });
 });
 
 process.once('exit', () => conversations.close());

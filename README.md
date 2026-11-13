@@ -21,9 +21,15 @@ Open **Hacker News Reader** from the Codex sidebar.
 
 - Use **Today** for the live top 10 or **Archive** for the latest seven daily editions. The reader remembers which stories you've opened.
 - Select a story to summarize its article and discussion. Summaries are in Simplified Chinese by default. Edit **Summary prompt** in settings to change the language or focus for new summaries. Keep `{article_url}` and `{discussion_url}` in the prompt.
-- In the **Hacker News Reader** plugin details, open **Settings** and choose **Summary model**. The default is GPT-6.1 Terra. The choice applies to first-time summaries, regenerations, and retries. Each summary keeps the model it started with. The reader uses Fast and Medium when the selected model supports them, otherwise it uses standard speed and the model's default reasoning effort as needed.
+- In the **Hacker News Reader** plugin details, open **Settings** and choose **Summary model**. The default is GPT-6.1 Terra. The choice applies to first-time summaries, regenerations, and retries. Each summary keeps the model it started with.
 - On macOS, select **Open Codex session** after the summary finishes to ask follow-up questions in the same chat.
 
-## Preview in a browser
+## Sync read status
 
-After `npm ci`, run `npm run dev` and open [localhost:5173](http://127.0.0.1:5173/). The preview uses sample stories and summaries and requires no Codex login.
+Open **Cloud sync** in the plugin's **Settings** on each computer and use the same ChatGPT account in Codex. The switch is off by default. The Reader checks for changes when it opens or regains focus and every 30 seconds while visible. Local changes made offline sync when the connection returns.
+
+Cloud sync sends your Codex email, story IDs, and read or unread status to Cloudflare. Anyone who knows your email can read or change the synced status. Each device's existing read history is imported when sync is first enabled, with existing cloud status taking precedence.
+
+## Development
+
+See the [technical documentation](docs/technical.md) for the browser preview, cloud sync implementation, and deployment.

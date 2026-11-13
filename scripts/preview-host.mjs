@@ -78,6 +78,7 @@ const tools = {
     reads.set(storyId, read);
     return { read };
   },
+  sync_hn_read_state: () => ({ states: [], error: '' }),
   get_hn_reader_settings: () => ({ prompt, defaultPrompt }),
   set_hn_summary_prompt({ prompt: value }) {
     const nextPrompt = value?.trim() ?? defaultPrompt;

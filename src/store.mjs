@@ -47,6 +47,16 @@ export class ReaderStore {
         UNIQUE(run_id, item_id)
       );
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS read_sync_accounts (
+        account TEXT PRIMARY KEY, enabled INTEGER NOT NULL, generation TEXT NOT NULL,
+        lease TEXT, lease_until INTEGER
+      );
+      CREATE TABLE IF NOT EXISTS account_reads (
+        account TEXT NOT NULL, story_id INTEGER NOT NULL, read INTEGER NOT NULL,
+        pending TEXT, import_only INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (account, story_id)
+      );
+      CREATE INDEX IF NOT EXISTS pending_account_reads ON account_reads(account, story_id) WHERE pending IS NOT NULL;
     `);
     this.transaction(() => {
       const columns = this.db.prepare('PRAGMA table_info(runs)').all();
@@ -84,14 +94,20 @@ export class ReaderStore {
     });
   }
 
-  withReadState(stories) {
-    const lookup = this.db.prepare('SELECT read_at FROM stories WHERE id = ?');
-    return stories.map((story) => ({ ...story, read: lookup.get(story.id)?.read_at != null }));
+  withReadState(stories, account = '') {
+    const lookup = this.db.prepare(`SELECT CASE
+      WHEN scoped.read IS NOT NULL THEN scoped.read
+      WHEN ? = '' OR NOT EXISTS (SELECT 1 FROM settings WHERE key = 'legacy_read_imported')
+        THEN stories.read_at IS NOT NULL
+      ELSE 0 END AS read
+      FROM stories LEFT JOIN account_reads scoped ON scoped.story_id = stories.id AND scoped.account = ?
+      WHERE stories.id = ?`);
+    return stories.map((story) => ({ ...story, read: Boolean(lookup.get(account, account, story.id)?.read) }));
   }
 
-  cachedIssue(date) {
+  cachedIssue(date, account) {
     const row = this.db.prepare('SELECT stories_json FROM archive_issues WHERE date = ?').get(date);
-    return row ? this.withReadState(JSON.parse(row.stories_json)) : undefined;
+    return row ? this.withReadState(JSON.parse(row.stories_json), account) : undefined;
   }
 
   story(id) {
@@ -100,10 +116,80 @@ export class ReaderStore {
     return row;
   }
 
-  setRead(id, read) {
-    const result = this.db.prepare('UPDATE stories SET read_at = ? WHERE id = ?').run(read ? Date.now() : null, id);
-    if (!result.changes) throw new Error('This story is no longer in the list. Refresh the issue.');
+  setRead(id, read, account = '') {
+    this.story(id);
+    this.writeRead(id, read, account);
     return { read };
+  }
+
+  writeRead(id, read, account) {
+    if (!account) {
+      this.db.prepare('UPDATE stories SET read_at = ? WHERE id = ?').run(read ? Date.now() : null, id);
+      return;
+    }
+    // A local token lets an upload acknowledge only the value it actually sent.
+    this.db.prepare(`INSERT INTO account_reads (account, story_id, read, pending)
+      VALUES (?, ?, ?, CASE WHEN EXISTS (SELECT 1 FROM read_sync_accounts WHERE account = ?) THEN ? END)
+      ON CONFLICT(account, story_id) DO UPDATE SET
+        read = excluded.read, pending = excluded.pending, import_only = 0`)
+      .run(account, id, Number(read), account, randomUUID());
+  }
+
+  readSyncAccount(account) {
+    return this.db.prepare('SELECT * FROM read_sync_accounts WHERE account = ?').get(account);
+  }
+
+  saveReadSync(account, enabled) {
+    return this.transaction(() => {
+      const previous = this.readSyncAccount(account);
+      if (Boolean(previous?.enabled) === enabled) return enabled;
+      this.db.prepare(`INSERT INTO read_sync_accounts (account, enabled, generation) VALUES (?, ?, ?)
+        ON CONFLICT(account) DO UPDATE SET enabled = excluded.enabled, generation = excluded.generation`)
+        .run(account, Number(enabled), randomUUID());
+      if (!previous) {
+        const token = randomUUID();
+        const claimed = this.db.prepare("INSERT OR IGNORE INTO settings VALUES ('legacy_read_imported', ?)").run(account);
+        if (claimed.changes) {
+          this.db.prepare(`INSERT OR IGNORE INTO account_reads (account, story_id, read)
+            SELECT ?, id, 1 FROM stories WHERE read_at IS NOT NULL`).run(account);
+        }
+        this.db.prepare(`UPDATE account_reads SET pending = ?, import_only = 1
+          WHERE account = ? AND read = 1`).run(token, account);
+      }
+      return enabled;
+    });
+  }
+
+  claimReadSync(account, generation, lease) {
+    const now = Date.now();
+    return Boolean(this.db.prepare(`UPDATE read_sync_accounts SET lease = ?, lease_until = ?
+      WHERE account = ? AND enabled = 1 AND generation = ? AND (lease_until IS NULL OR lease_until < ?)`)
+      .run(lease, now + 20_000, account, generation, now).changes);
+  }
+
+  releaseReadSync(account, lease) {
+    this.db.prepare(`UPDATE read_sync_accounts SET lease = NULL, lease_until = NULL
+      WHERE account = ? AND lease = ?`).run(account, lease);
+  }
+
+  pendingReads(account, limit) {
+    return this.db.prepare(`SELECT story_id AS id, read, pending, import_only FROM account_reads
+      WHERE account = ? AND pending IS NOT NULL ORDER BY story_id LIMIT ?`).all(account, limit);
+  }
+
+  acceptReadSync(account, generation, lease, sent, states) {
+    return this.transaction(() => {
+      const profile = this.readSyncAccount(account);
+      if (!profile?.enabled || profile.generation !== generation || profile.lease !== lease) return false;
+      const clear = this.db.prepare(`UPDATE account_reads SET pending = NULL, import_only = 0
+        WHERE account = ? AND story_id = ? AND pending = ?`);
+      for (const { id, pending } of sent) clear.run(account, id, pending);
+      const save = this.db.prepare(`INSERT INTO account_reads (account, story_id, read) VALUES (?, ?, ?)
+        ON CONFLICT(account, story_id) DO UPDATE SET read = excluded.read
+        WHERE account_reads.pending IS NULL`);
+      for (const { id, read } of states) save.run(account, id, Number(read));
+      return true;
+    });
   }
 
   prompt() {
@@ -149,10 +235,10 @@ export class ReaderStore {
     return this.latestRun(id);
   }
 
-  open(id, owner) {
+  open(id, owner, account = '') {
     return this.transaction(() => {
       const story = this.story(id);
-      this.db.prepare('UPDATE stories SET read_at = COALESCE(read_at, ?) WHERE id = ?').run(Date.now(), id);
+      if (!this.withReadState([story], account)[0].read) this.writeRead(id, true, account);
       if (this.latestRun(id)) return null;
       const prompt = this.prompt().replace(/\{(?:article_url|discussion_url|帖子链接|评论链接)\}/g, (variable) => (
         articleTokens.includes(variable) ? story.url : story.discussion_url

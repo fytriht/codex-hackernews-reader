@@ -139,6 +139,12 @@ export class CodexClient {
     return models;
   }
 
+  async accountEmail() {
+    await this.connect();
+    const { account } = await this.request('account/read', { refreshToken: false }, 2_000);
+    return account?.type === 'chatgpt' ? account.email : null;
+  }
+
   async modelOptions(model) {
     const entry = (await this.listModels()).find((entry) => entry.model === model);
     if (!entry) throw new Error(`${model} is unavailable in Codex. Choose another summary model in the plugin’s Settings.`);

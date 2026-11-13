@@ -5,6 +5,7 @@ import MarkdownIt from 'markdown-it';
 import remend from 'remend';
 import { createSmoothStream, createSourceSync } from 'smooth-stream-text';
 import { displayDate, displayRange, moveDate, recentDates, utcDate } from '../dates.mjs';
+import { maxQueryIds } from '../read-sync-protocol.mjs';
 
 const replyMarkdown = new MarkdownIt({ html: true, linkify: true }).use(cjkFriendly);
 const el = (id) => document.getElementById(id);
@@ -32,6 +33,9 @@ const issueErrors = new Set();
 const issueRequests = new Map();
 const readStates = new Map();
 let readRevision = 0;
+let readSyncTimer;
+let readSyncRunning = false;
+let readSyncRequested = false;
 let today = utcDate();
 const feeds = {
   archive: { scrollTop: 0, detailOpen: false },
@@ -148,6 +152,7 @@ function loadDate(date) {
   }).catch(() => issueErrors.add(key)).finally(() => {
     issueRequests.delete(key);
     renderFeeds();
+    scheduleReadSync();
   });
   issueRequests.set(key, request);
   renderFeeds();
@@ -339,6 +344,7 @@ async function changeRead(current, read) {
     const result = await call('set_hn_story_read', { storyId: current.story.id, read });
     rememberRead(current.story.id, result.read);
     renderFeeds();
+    scheduleReadSync();
   } catch (error) {
     if (current === view) text('read-status', error.message);
   } finally {
@@ -694,6 +700,7 @@ async function updateConversation(current, tool, args = {}) {
       current.opened = true;
       rememberRead(current.story.id, true);
       renderFeeds();
+      scheduleReadSync();
     }
     applyConversation(current, result, true);
   } catch (error) {
@@ -880,6 +887,44 @@ function refreshLive() {
   loadDate(null);
 }
 
+function scheduleReadSync() {
+  if (document.hidden) return;
+  if (readSyncRunning) {
+    readSyncRequested = true;
+    return;
+  }
+  clearTimeout(readSyncTimer);
+  readSyncTimer = setTimeout(syncReadState, 100);
+}
+
+async function syncReadState() {
+  if (document.hidden) return;
+  readSyncRunning = true;
+  const ids = new Set([view?.story.id, feeds.archive.current?.story.id, feeds.today.current?.story.id].filter(Boolean));
+  for (const key of [liveKey(), ...recentDates(today).slice(1)]) {
+    for (const { id } of issues.get(key)?.stories ?? []) ids.add(id);
+  }
+  const revision = ++readRevision;
+  const status = el('cloud-sync-status');
+  let more = false;
+  try {
+    const result = await call('sync_hn_read_state', { storyIds: [...ids].slice(0, maxQueryIds) }, { timeout: 18_000 });
+    if (result.busy) return;
+    for (const { id, read } of result.states) rememberRead(id, read, revision);
+    renderFeeds();
+    setText(status, result.error);
+    status.hidden = !result.error;
+    more = result.more;
+  } catch {
+    // Reader can still display locally saved status when the MCP call fails.
+  } finally {
+    readSyncRunning = false;
+    const requested = readSyncRequested;
+    readSyncRequested = false;
+    if (more || requested) scheduleReadSync();
+  }
+}
+
 function scheduleRollover() {
   const delay = Date.parse(moveDate(utcDate(), 1)) - Date.now() + 50;
   setTimeout(() => {
@@ -897,5 +942,9 @@ app.connect().then(async () => {
   loadDate(null);
   prefetchDates({ refreshCached: true });
   setInterval(refreshLive, 60_000);
+  scheduleReadSync();
+  setInterval(scheduleReadSync, 30_000);
+  window.addEventListener('focus', scheduleReadSync);
+  document.addEventListener('visibilitychange', scheduleReadSync);
   scheduleRollover();
 }).catch(() => text('reader-status', 'Could not connect. Reopen Hacker News Reader from the Codex sidebar.'));

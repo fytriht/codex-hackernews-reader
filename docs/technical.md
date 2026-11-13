@@ -1,0 +1,39 @@
+# Hacker News Reader technical documentation
+
+## Plugin
+
+The local MCP server serves the Reader UI and stores reading state in SQLite. It uses Codex App Server for summaries and account lookup. For summaries, the Reader requests Fast and Medium when the selected model supports them. Otherwise it uses standard speed and the model's default reasoning effort as needed.
+
+From the repository root, run `npm ci` and `npm run dev`, then open [localhost:5173](http://127.0.0.1:5173/). The browser preview uses sample stories and summaries and requires no Codex login. Run `npm test` to test the local store and sync logic, and `npm run build` to package the plugin.
+
+## Cloud sync
+
+- The plugin exposes `cloudSyncEnabled` through `settings.read` and `settings.update`. It obtains the active account's email from Codex App Server via `account/read`. The switch and pending changes are stored locally per account.
+- The Reader requests a sync at startup, when it regains focus, after a local read change, and every 30 seconds while visible. Each story has at most one pending state per account. A successful upload clears that state only if it has not changed since the request began. Failed uploads remain pending.
+- The MCP server sends a JSON body to `POST /v1/read-state/sync`. It contains `email`, up to 100 `queryIds`, and up to 100 `changes`. Each change contains `id`, `read`, and `importOnly`. The Worker returns `states` with an `id` and a boolean `read` for every queried or submitted story.
+- The Worker normalizes the email and derives the D1 account key using HMAC-SHA-256. D1 stores the derived key, the story ID, and its read state. The email is omitted from application logs. The endpoint uses the email to look up the account, so anyone who knows the email can query or change its read state. Requests are rate-limited by source and account.
+- First-time imports fill in missing cloud records. Subsequent writes overwrite the stored status in the order D1 applies them. If a write succeeds but its response is lost, a retry can overwrite a newer change from another device.
+
+## Run the sync service locally
+
+Install the Cloudflare CLI (`cf`) and put a test value for `READ_SYNC_HMAC_KEY` in `cloud-sync/.dev.vars`. Run the following from `cloud-sync`.
+
+```sh
+npm ci
+cf d1 migrations apply 00000000-0000-4000-8000-000000000001 --local --persist-to .cloudflare/state
+cf dev --persist-to .cloudflare/state
+```
+
+Set `HN_READ_SYNC_ORIGIN` to the local Worker origin when launching the plugin's MCP server for testing. The local Worker uses a separate D1 database.
+
+## Deploy the sync service
+
+Run these commands from `cloud-sync`. The production D1 ID is configured in [cloudflare.config.ts](../cloud-sync/cloudflare.config.ts). Set `HN_READ_SYNC_D1_ID` when deploying to a different database.
+
+```sh
+cf deploy --mode production --dry-run
+cf d1 migrations apply <production-database-id>
+cf deploy --mode production
+```
+
+On the first deployment, pass `--secrets-file <path>` with `READ_SYNC_HMAC_KEY`. Keep that key stable across deployments so the Worker can still find existing records.
