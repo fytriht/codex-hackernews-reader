@@ -2,6 +2,8 @@
 
 An unofficial Codex Desktop plugin for browsing the daily Hacker News top 10. Open a story to get a streaming summary of the article and its discussion, then continue in the same Codex chat to ask follow-up questions.
 
+![Hacker News Reader in Codex Desktop, showing archived stories alongside a story and discussion summary](docs/hn-reader-screenshot.png)
+
 ## Install
 
 You'll need Codex Desktop, the `codex` CLI on your PATH, and Node.js 22.13 or later. Live summaries require a signed-in Codex account with access to the selected summary model.
