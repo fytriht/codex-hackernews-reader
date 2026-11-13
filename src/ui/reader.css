@@ -127,7 +127,7 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
 .welcome p { margin-top: 5px; color: var(--muted); }
 .detail {
   --reading-gutter: clamp(20px, 4cqw, 44px);
-  --reading-width: 760px;
+  --reading-width: 720px;
   --reading-top: clamp(24px, 4.6cqw, 44px);
   --actions-top: 12px;
   --actions-gutter: 12px;
