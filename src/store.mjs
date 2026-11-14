@@ -2,16 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { defaultPrompt, isSummaryPrompt, renderSummaryPrompt } from './summary-prompt.mjs';
 
-export const defaultPrompt = '请阅读 {article_url} 和 {discussion_url}，用简体中文总结原文与 Hacker News 讨论。区分原文结论和评论者观点，附上关键来源链接，并说明哪些来源无法读取。提到 Hacker News 时使用全称。';
 export const defaultSummaryModel = 'gpt-6.1-terra';
 const previousDefaults = new Set([
   '请阅读 {article_url} 和 {discussion_url}，用简体中文总结原文与 HN 讨论。区分原文结论和评论者观点，附上关键来源链接，并说明哪些来源无法读取。',
   'Read {article_url} and {discussion_url}. Summarize the article and the HN discussion in Simplified Chinese. Distinguish the article’s conclusions from commenters’ opinions, link to key sources, and note which sources you could not read.',
   '请阅读 {帖子链接} 和 {评论链接}，用简体中文总结原文与 HN 讨论。区分原文结论和评论者观点，附上关键来源链接，并说明哪些来源无法读取。',
 ]);
-const articleTokens = ['{article_url}', '{帖子链接}'];
-const discussionTokens = ['{discussion_url}', '{评论链接}'];
 
 const leaseMs = 30_000;
 
@@ -57,6 +55,9 @@ export class ReaderStore {
         PRIMARY KEY (account, story_id)
       );
       CREATE INDEX IF NOT EXISTS pending_account_reads ON account_reads(account, story_id) WHERE pending IS NOT NULL;
+      CREATE TABLE IF NOT EXISTS account_prompts (
+        account TEXT PRIMARY KEY, value TEXT NOT NULL, pending TEXT, import_only INTEGER NOT NULL DEFAULT 0
+      );
     `);
     this.transaction(() => {
       const columns = this.db.prepare('PRAGMA table_info(runs)').all();
@@ -177,7 +178,7 @@ export class ReaderStore {
       WHERE account = ? AND pending IS NOT NULL ORDER BY story_id LIMIT ?`).all(account, limit);
   }
 
-  acceptReadSync(account, generation, lease, sent, states) {
+  acceptReadSync(account, generation, lease, sent, states, sentPrompt, cloudPrompt) {
     return this.transaction(() => {
       const profile = this.readSyncAccount(account);
       if (!profile?.enabled || profile.generation !== generation || profile.lease !== lease) return false;
@@ -188,21 +189,60 @@ export class ReaderStore {
         ON CONFLICT(account, story_id) DO UPDATE SET read = excluded.read
         WHERE account_reads.pending IS NULL`);
       for (const { id, read } of states) save.run(account, id, Number(read));
+      if (cloudPrompt !== undefined) {
+        if (sentPrompt?.pending) {
+          this.db.prepare('UPDATE account_prompts SET pending = NULL, import_only = 0 WHERE account = ? AND pending = ?')
+            .run(account, sentPrompt.pending);
+        }
+        this.db.prepare(`INSERT INTO account_prompts (account, value) VALUES (?, ?)
+          ON CONFLICT(account) DO UPDATE SET value = excluded.value WHERE account_prompts.pending IS NULL`)
+          .run(account, cloudPrompt ?? defaultPrompt);
+      }
       return true;
     });
   }
 
-  prompt() {
-    const saved = this.db.prepare("SELECT value FROM settings WHERE key = 'summary_prompt'").get()?.value;
-    return !saved || previousDefaults.has(saved) ? defaultPrompt : saved;
+  promptRecord(account) {
+    return this.db.prepare('SELECT value, pending, import_only FROM account_prompts WHERE account = ?').get(account);
   }
 
-  savePrompt(value) {
+  legacyPrompt() {
+    const saved = this.db.prepare("SELECT value FROM settings WHERE key = 'summary_prompt'").get()?.value;
+    return isSummaryPrompt(saved) && !previousDefaults.has(saved) ? saved : defaultPrompt;
+  }
+
+  prompt(account = '') {
+    const saved = this.promptRecord(account);
+    if (saved) return saved.value;
+    const claimed = this.db.prepare("SELECT 1 FROM settings WHERE key = 'legacy_prompt_imported'").get();
+    return claimed ? defaultPrompt : this.legacyPrompt();
+  }
+
+  importPrompt(account) {
+    this.transaction(() => {
+      const legacy = this.legacyPrompt();
+      if (legacy === defaultPrompt) return;
+      const claimed = this.db.prepare("INSERT OR IGNORE INTO settings VALUES ('legacy_prompt_imported', ?)").run(account);
+      if (claimed.changes) {
+        this.db.prepare('INSERT OR IGNORE INTO account_prompts (account, value, pending, import_only) VALUES (?, ?, ?, 1)')
+          .run(account, legacy, randomUUID());
+      }
+    });
+  }
+
+  savePrompt(value, account = '') {
     const prompt = value ?? defaultPrompt;
-    if (!articleTokens.some((token) => prompt.includes(token)) || !discussionTokens.some((token) => prompt.includes(token))) {
+    if (!isSummaryPrompt(prompt)) {
       throw new Error('Include both {article_url} and {discussion_url}.');
     }
-    this.db.prepare("INSERT INTO settings VALUES ('summary_prompt', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(prompt);
+    this.transaction(() => {
+      if (account) {
+        this.db.prepare("INSERT OR IGNORE INTO settings VALUES ('legacy_prompt_imported', ?)").run(account);
+      }
+      this.db.prepare(`INSERT INTO account_prompts (account, value, pending) VALUES (?, ?, ?)
+        ON CONFLICT(account) DO UPDATE SET value = excluded.value, pending = excluded.pending, import_only = 0`)
+        .run(account, prompt, account ? randomUUID() : null);
+    });
     return prompt;
   }
 
@@ -235,14 +275,12 @@ export class ReaderStore {
     return this.latestRun(id);
   }
 
-  open(id, owner, account = '') {
+  open(id, owner, account = '', template) {
     return this.transaction(() => {
       const story = this.story(id);
       if (!this.withReadState([story], account)[0].read) this.writeRead(id, true, account);
       if (this.latestRun(id)) return null;
-      const prompt = this.prompt().replace(/\{(?:article_url|discussion_url|帖子链接|评论链接)\}/g, (variable) => (
-        articleTokens.includes(variable) ? story.url : story.discussion_url
-      ));
+      const prompt = renderSummaryPrompt(template ?? this.prompt(account), story);
       return this.insertRun(id, 'summary', prompt, owner);
     });
   }

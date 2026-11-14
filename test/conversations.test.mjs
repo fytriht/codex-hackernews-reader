@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { CodexClient, openCodexSession } from '../src/codex.mjs';
 import { ReaderConversations } from '../src/conversations.mjs';
-import { ReaderStore, defaultPrompt, defaultSummaryModel } from '../src/store.mjs';
+import { ReaderStore, defaultSummaryModel } from '../src/store.mjs';
+import { defaultPrompt } from '../src/summary-prompt.mjs';
 
 const story = { id: 42, title: 'Example HN story', url: 'https://example.com/story', discussionUrl: 'https://news.ycombinator.com/item?id=42' };
 const requestId = 'd9b0a4d4-1408-4abe-94dd-b2ea92af5302';

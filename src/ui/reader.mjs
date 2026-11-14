@@ -798,74 +798,6 @@ sessionButton.addEventListener('click', async () => {
   }
 });
 
-const settings = el('settings');
-const settingsButton = el('open-settings');
-const prompt = el('prompt');
-let settingsBusy = false;
-let promptLoaded = false;
-
-function busySettings(busy) {
-  settingsBusy = busy;
-  prompt.readOnly = busy || !promptLoaded;
-  el('save-prompt').disabled = prompt.readOnly;
-  el('reset-prompt').disabled = busy;
-}
-
-function closeSettings(restoreFocus = true) {
-  settings.hidden = true;
-  settingsButton.setAttribute('aria-expanded', 'false');
-  if (restoreFocus) settingsButton.focus({ preventScroll: true });
-}
-
-settingsButton.addEventListener('click', async () => {
-  if (!settings.hidden) {
-    closeSettings();
-    return;
-  }
-  settings.hidden = false;
-  settingsButton.setAttribute('aria-expanded', 'true');
-  prompt.focus({ preventScroll: true });
-  if (settingsBusy) return;
-
-  promptLoaded = false;
-  prompt.value = '';
-  busySettings(true);
-  text('settings-status', 'Loading…');
-  try {
-    prompt.value = (await call('get_hn_reader_settings')).prompt;
-    promptLoaded = true;
-    text('settings-status', '');
-  } catch (error) { text('settings-status', error.message); }
-  finally { busySettings(false); }
-});
-
-el('close-settings').addEventListener('click', () => closeSettings());
-document.addEventListener('pointerdown', (event) => {
-  if (!settings.hidden && !settings.contains(event.target) && !settingsButton.contains(event.target)) {
-    closeSettings(false);
-  }
-});
-document.addEventListener('keydown', (event) => {
-  if (settings.hidden || event.key !== 'Escape' || event.isComposing) return;
-  event.preventDefault();
-  event.stopPropagation();
-  closeSettings();
-});
-
-async function savePrompt(value) {
-  if (settingsBusy || (value !== null && !promptLoaded)) return;
-  busySettings(true);
-  text('settings-status', value === null ? 'Restoring…' : 'Saving…');
-  try {
-    prompt.value = (await call('set_hn_summary_prompt', { prompt: value })).prompt;
-    promptLoaded = true;
-    text('settings-status', value === null ? 'Default prompt restored.' : 'Saved.');
-  } catch (error) { text('settings-status', error.message); }
-  finally { busySettings(false); }
-}
-el('save-prompt').addEventListener('click', () => savePrompt(prompt.value));
-el('reset-prompt').addEventListener('click', () => savePrompt(null));
-
 document.querySelector('main').addEventListener('click', async (event) => {
   const link = event.target.closest('a[href]');
   if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -936,7 +868,6 @@ function scheduleRollover() {
 app.onhostcontextchanged = setTheme;
 app.connect().then(async () => {
   setTheme(app.getHostContext());
-  settingsButton.disabled = false;
   await loadCachedIssues();
   el('reader-status').hidden = true;
   loadDate(null);

@@ -11,9 +11,10 @@ import { CodexClient } from './codex.mjs';
 import { ReaderConversations } from './conversations.mjs';
 import { isDate, recentDates, utcDate } from './dates.mjs';
 import { archiveUrl, fetchArchive, loadIssue } from './hn.mjs';
-import { ReaderStore, defaultPrompt } from './store.mjs';
+import { ReaderStore } from './store.mjs';
 import { ReaderReadSync, cloudSyncSignIn } from './read-sync.mjs';
 import { maxQueryIds, readSyncPath } from './read-sync-protocol.mjs';
+import { defaultPrompt, isSummaryPrompt, maxPromptLength } from './summary-prompt.mjs';
 
 const { version } = packageInfo;
 const ui = `ui://hn-reader/v${version.replace(/^0\./, '')}.html`;
@@ -121,9 +122,11 @@ server.registerTool('list_hn_issue', {
 });
 
 const generate = { readOnlyHint: false, destructiveHint: false, openWorldHint: true };
-appTool('open_hn_story', 'Open story conversation', { storyId }, async ({ storyId }) => (
-  conversations.open(storyId, (await readSync.account()).key)
-), generate);
+appTool('open_hn_story', 'Open story conversation', { storyId }, async ({ storyId }) => {
+  const account = await readSync.account();
+  const template = store.latestRun(storyId) ? undefined : await readSync.readPrompt(account);
+  return conversations.open(storyId, account.key, template);
+}, generate);
 appTool('set_hn_story_read', 'Set story read state', { storyId, read: z.boolean() },
   async ({ storyId, read }) => store.setRead(storyId, read, (await readSync.account()).key),
   { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
@@ -143,41 +146,45 @@ appTool('get_hn_conversation', 'Read conversation and updates', {
   if (refresh) conversations.refresh(storyId);
   return conversations.read(storyId, after);
 });
-appTool('get_hn_reader_settings', 'Read reader settings', {}, () => ({ prompt: store.prompt(), defaultPrompt }));
-appTool('set_hn_summary_prompt', 'Save summary prompt', { prompt: z.string().trim().min(1).max(6_000).nullable() },
-  ({ prompt }) => ({ prompt: store.savePrompt(prompt) }), { readOnlyHint: false, destructiveHint: false });
-
 const settings = { readTool: 'settings.read', updateTool: 'settings.update' };
 server.server.registerCapabilities({
   extensions: { 'openai/settings': settings },
   experimental: { 'openai/settings': settings },
 });
 
-const settingsValues = z.strictObject({ summaryModel: z.string().min(1), cloudSyncEnabled: z.boolean() });
+const settingsValues = z.strictObject({
+  summaryModel: z.string().min(1), summaryPrompt: z.string().max(maxPromptLength), cloudSyncEnabled: z.boolean(),
+});
 const settingsOutput = z.strictObject({ values: settingsValues });
 const modelField = z.object({ type: z.literal('string'), title: z.string(), description: z.string(), enum: z.array(z.string()).nonempty() });
+const promptField = z.object({ type: z.literal('string'), title: z.string(), description: z.string(), maxLength: z.number().int() });
 const cloudSyncField = z.object({ type: z.literal('boolean'), title: z.string(), description: z.string() });
-const cloudSyncDescription = 'Sync your read status across devices. Use the same ChatGPT account and turn on Cloud sync on each device.';
-const settingsProperties = ['summaryModel', 'cloudSyncEnabled'];
-const readerSettingsValues = (account) => ({
+const cloudSyncDescription = 'Sync your read status and summary prompt. Use the same ChatGPT account and turn on Cloud sync on each device.';
+const settingsProperties = ['summaryModel', 'summaryPrompt', 'cloudSyncEnabled'];
+const readerSettingsValues = (account, summaryPrompt = store.prompt(account.key)) => ({
   summaryModel: store.summaryModel(),
+  summaryPrompt,
   cloudSyncEnabled: Boolean(store.readSyncAccount(account.key)?.enabled),
 });
-const localReadOnly = { readOnlyHint: true, openWorldHint: false };
 server.registerTool(settings.readTool, {
   inputSchema: z.strictObject({}),
   outputSchema: settingsOutput.extend({
-    schema: z.object({ type: z.literal('object'), properties: z.object({ summaryModel: modelField, cloudSyncEnabled: cloudSyncField }) }),
+    schema: z.object({ type: z.literal('object'), properties: z.object({
+      summaryModel: modelField, summaryPrompt: promptField, cloudSyncEnabled: cloudSyncField,
+    }) }),
     layout: z.array(z.object({
       kind: z.literal('group'), title: z.string(),
       items: z.array(z.object({ kind: z.literal('property'), property: z.enum(settingsProperties) })),
     })),
   }),
-  annotations: localReadOnly,
+  annotations: readOnly,
 }, async () => {
-  const [catalog, account] = await Promise.all([codex.listModels(), readSync.account()]);
+  const [[account, prompt], catalog] = await Promise.all([
+    readSync.account().then(async (account) => [account, await readSync.readPrompt(account)]),
+    codex.listModels().catch(() => []),
+  ]);
   const models = new Set(catalog.map(({ model }) => model));
-  const values = readerSettingsValues(account);
+  const values = readerSettingsValues(account, prompt);
   const { summaryModel } = values;
   const description = models.has(summaryModel)
     ? 'Used for new summaries, regenerations, and retries.'
@@ -188,11 +195,17 @@ server.registerTool(settings.readTool, {
   return dataResult({
     schema: { type: 'object', properties: {
       summaryModel: { type: 'string', title: 'Summary model', description, enum: [...models] },
+      summaryPrompt: {
+        type: 'string', title: 'Summary prompt', maxLength: maxPromptLength,
+        description: 'Include {article_url} and {discussion_url}. Clear the field and save to restore the default. Applies to first-time summaries.',
+      },
       cloudSyncEnabled: { type: 'boolean', title: 'Cloud sync', description: account.userId ? cloudSyncDescription : cloudSyncSignIn },
     } },
     values,
     layout: [
-      { kind: 'group', title: 'Summaries', items: [{ kind: 'property', property: 'summaryModel' }] },
+      { kind: 'group', title: 'Summaries', items: [
+        { kind: 'property', property: 'summaryModel' }, { kind: 'property', property: 'summaryPrompt' },
+      ] },
       { kind: 'group', title: 'Reading', items: [{ kind: 'property', property: 'cloudSyncEnabled' }] },
     ],
   });
@@ -201,14 +214,23 @@ server.registerTool(settings.readTool, {
 server.registerTool(settings.updateTool, {
   inputSchema: z.strictObject({ set: settingsValues.partial().refine((set) => Object.keys(set).length > 0, 'Set at least one setting.') }),
   outputSchema: settingsOutput,
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-}, async ({ set: { summaryModel, cloudSyncEnabled } }) => {
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+}, async ({ set: { summaryModel, summaryPrompt, cloudSyncEnabled } }) => {
+  const prompt = summaryPrompt === undefined ? undefined : summaryPrompt.trim() || defaultPrompt;
+  if (prompt !== undefined && !isSummaryPrompt(prompt)) {
+    return { isError: true, content: [{ type: 'text', text: 'Include both {article_url} and {discussion_url}.' }] };
+  }
   const account = await readSync.account();
   if (cloudSyncEnabled && !account.userId) return { isError: true, content: [{ type: 'text', text: cloudSyncSignIn }] };
   if (summaryModel !== undefined) await codex.modelOptions(summaryModel);
   if (cloudSyncEnabled !== undefined && account.userId) readSync.setEnabled(account, cloudSyncEnabled);
   if (summaryModel !== undefined) store.saveSummaryModel(summaryModel);
-  return dataResult({ values: readerSettingsValues(account) });
+  if (prompt !== undefined) store.savePrompt(prompt, account.key);
+  if (cloudSyncEnabled === true || prompt !== undefined) {
+    const result = await readSync.sync([], account);
+    return dataResult({ values: readerSettingsValues(account) }, result.error);
+  }
+  return dataResult({ values: readerSettingsValues(account, await readSync.readPrompt(account)) });
 });
 
 process.once('exit', () => conversations.close());

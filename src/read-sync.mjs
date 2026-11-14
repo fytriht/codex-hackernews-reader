@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { isStoryId, isUserId, maxChanges } from './read-sync-protocol.mjs';
+import { isSummaryPrompt } from './summary-prompt.mjs';
 
 export const cloudSyncSignIn = 'Cloud sync requires a ChatGPT user ID. Sign in to an up-to-date version of Codex with your ChatGPT account.';
 
@@ -36,8 +37,52 @@ export class ReaderReadSync {
     return saved;
   }
 
-  async sync(ids) {
-    const account = await this.account();
+  async exchange(account, ids, sent, prompt, signal) {
+    const response = await this.request(this.endpoint, {
+      method: 'POST',
+      redirect: 'error',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId: account.userId,
+        queryIds: ids,
+        changes: sent.map(({ id, read, import_only }) => ({ id, read: Boolean(read), importOnly: Boolean(import_only) })),
+        summaryPrompt: prompt?.pending ? { value: prompt.value, importOnly: Boolean(prompt.import_only) } : null,
+      }),
+      signal,
+    });
+    if (!response.ok) throw new Error('Could not sync with the cloud.');
+    const { states, summaryPrompt } = await response.json();
+    const expected = new Set([...ids, ...sent.map(({ id }) => id)]);
+    if (!Array.isArray(states) || states.length !== expected.size || states.some((state) => (
+      !state || !isStoryId(state.id) || typeof state.read !== 'boolean' || !expected.delete(state.id)
+    )) || (summaryPrompt !== undefined && summaryPrompt !== null && !isSummaryPrompt(summaryPrompt))) {
+      throw new Error('Invalid cloud sync response.');
+    }
+    return { states, summaryPrompt };
+  }
+
+  // Native settings reads must never write locally or upload pending changes.
+  async readPrompt(account) {
+    const profile = this.store.readSyncAccount(account.key);
+    if (profile?.enabled) {
+      const pending = this.store.promptRecord(account.key);
+      if (!pending?.pending || pending.import_only) {
+        try {
+          const { summaryPrompt } = await this.exchange(account, [], [], null, AbortSignal.timeout(3_000));
+          const current = await this.account();
+          const local = this.store.promptRecord(account.key);
+          const active = this.store.readSyncAccount(account.key);
+          if (current.key === account.key && active?.generation === profile.generation &&
+              local?.pending === pending?.pending && local?.value === pending?.value &&
+              summaryPrompt != null) return summaryPrompt;
+        } catch { /* Use the saved template offline. */ }
+      }
+    }
+    return this.store.prompt(account.key);
+  }
+
+  async sync(ids, account) {
+    account ??= await this.account();
     const profile = this.store.readSyncAccount(account.key);
     if (!profile?.enabled) return this.snapshot(account, ids);
     const lease = randomUUID();
@@ -45,33 +90,21 @@ export class ReaderReadSync {
     const controller = new AbortController();
     this.controllers.set(account.key, controller);
     try {
+      this.store.importPrompt(account.key);
       const queued = this.store.pendingReads(account.key, maxChanges + 1);
       const sent = queued.slice(0, maxChanges);
-      if (!ids.length && !sent.length) return this.snapshot(account, ids);
-      const response = await this.request(this.endpoint, {
-        method: 'POST',
-        redirect: 'error',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: account.userId,
-          queryIds: ids,
-          changes: sent.map(({ id, read, import_only }) => ({ id, read: Boolean(read), importOnly: Boolean(import_only) })),
-        }),
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6_000)]),
-      });
-      if (!response.ok) throw new Error('Could not sync read status.');
-      const { states } = await response.json();
-      const expected = new Set([...ids, ...sent.map(({ id }) => id)]);
-      if (!Array.isArray(states) || states.length !== expected.size || states.some((state) => (
-        !state || !isStoryId(state.id) || typeof state.read !== 'boolean' || !expected.delete(state.id)
-      ))) throw new Error('Invalid cloud sync response.');
+      const prompt = this.store.promptRecord(account.key);
+      const { states, summaryPrompt } = await this.exchange(account, ids, sent, prompt,
+        AbortSignal.any([controller.signal, AbortSignal.timeout(6_000)]));
       const current = await this.account();
       if (current.key !== account.key) return this.snapshot(current, ids);
-      const accepted = this.store.acceptReadSync(account.key, profile.generation, lease, sent, states);
-      return { ...this.snapshot(current, ids), more: accepted && queued.length > maxChanges };
+      const accepted = this.store.acceptReadSync(account.key, profile.generation, lease, sent, states, prompt, summaryPrompt);
+      const error = accepted && prompt?.pending && summaryPrompt === undefined
+        ? 'Could not sync the summary prompt. Your changes are saved on this device.' : '';
+      return { ...this.snapshot(current, ids, error), more: accepted && queued.length > maxChanges };
     } catch {
       const current = await this.account();
-      const error = current.key === account.key ? 'Could not sync read status. Your changes are saved on this device.' : '';
+      const error = current.key === account.key ? 'Could not sync with the cloud. Your changes are saved on this device.' : '';
       return this.snapshot(current, ids, error);
     } finally {
       if (this.controllers.get(account.key) === controller) this.controllers.delete(account.key);

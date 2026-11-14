@@ -1,6 +1,7 @@
 import { isStoryId, isUserId, maxChanges, maxQueryIds, readSyncPath } from '../src/read-sync-protocol.mjs';
+import { isSummaryPrompt } from '../src/summary-prompt.mjs';
 
-const maxBodyBytes = 24_000;
+const maxBodyBytes = 48_000;
 const encoder = new TextEncoder();
 
 function reply(body, status = 200, headers = {}) {
@@ -52,36 +53,45 @@ export default {
       if (!(await env.SOURCE_LIMIT.limit({ key: source })).success) return reply({ error: 'Too many requests.' }, 429);
       const body = await readBody(request);
       if (body === undefined) return reply({ error: 'Request too large.' }, 413);
-      const { userId, queryIds, changes } = body ?? {};
+      const { userId, queryIds, changes, summaryPrompt } = body ?? {};
       if (!isUserId(userId) || !Array.isArray(queryIds) || queryIds.length > maxQueryIds || !queryIds.every(isStoryId) ||
           !Array.isArray(changes) || changes.length > maxChanges || !changes.every((change) => (
             change && isStoryId(change.id) && typeof change.read === 'boolean' &&
             typeof change.importOnly === 'boolean' && (!change.importOnly || change.read)
-          )) || new Set(changes.map(({ id }) => id)).size !== changes.length) {
+          )) || new Set(changes.map(({ id }) => id)).size !== changes.length ||
+          (summaryPrompt != null && (!isSummaryPrompt(summaryPrompt.value) || typeof summaryPrompt.importOnly !== 'boolean'))) {
         return reply({ error: 'Invalid sync request.' }, 400);
       }
       const account = await accountKey(userId, env.READ_SYNC_HMAC_KEY);
       if (!(await env.ACCOUNT_LIMIT.limit({ key: account })).success) return reply({ error: 'Too many requests.' }, 429);
       const ids = [...new Set([...queryIds, ...changes.map(({ id }) => id)])];
-      if (!ids.length) return reply({ states: [] });
-
-      const write = env.DB.prepare(`INSERT INTO read_state (account, story_id, read)
-        SELECT ?, json_extract(value, '$.id'), json_extract(value, '$.read') FROM json_each(?)
-        WHERE true
-        ON CONFLICT(account, story_id) DO UPDATE SET read = excluded.read
-        WHERE excluded.story_id IN (SELECT value FROM json_each(?))`);
-      const select = env.DB.prepare(`SELECT requested.value AS id, COALESCE(saved.read, 0) AS read
+      const statements = [];
+      if (changes.length) {
+        const regularIds = changes.filter(({ importOnly }) => !importOnly).map(({ id }) => id);
+        statements.push(env.DB.prepare(`INSERT INTO read_state (account, story_id, read)
+          SELECT ?, json_extract(value, '$.id'), json_extract(value, '$.read') FROM json_each(?)
+          WHERE true
+          ON CONFLICT(account, story_id) DO UPDATE SET read = excluded.read
+          WHERE excluded.story_id IN (SELECT value FROM json_each(?))`)
+          .bind(account, JSON.stringify(changes), JSON.stringify(regularIds)));
+      }
+      if (summaryPrompt) {
+        statements.push(env.DB.prepare(`INSERT INTO summary_prompts (account, value) VALUES (?, ?)
+          ON CONFLICT(account) DO UPDATE SET value = excluded.value WHERE ? = 0`)
+          .bind(account, summaryPrompt.value, Number(summaryPrompt.importOnly)));
+      }
+      const readIndex = ids.length ? statements.push(env.DB.prepare(`SELECT requested.value AS id, COALESCE(saved.read, 0) AS read
         FROM json_each(?) requested
-        LEFT JOIN read_state saved ON saved.account = ? AND saved.story_id = requested.value`).bind(JSON.stringify(ids), account);
-      const regularIds = changes.filter(({ importOnly }) => !importOnly).map(({ id }) => id);
-      const results = changes.length
-        ? await env.DB.batch([write.bind(account, JSON.stringify(changes), JSON.stringify(regularIds)), select])
-        : [await select.all()];
-      const { results: rows } = results.at(-1);
-      return reply({ states: rows.map(({ id, read }) => ({ id, read: Boolean(read) })) });
+        LEFT JOIN read_state saved ON saved.account = ? AND saved.story_id = requested.value`).bind(JSON.stringify(ids), account)) - 1 : -1;
+      const promptIndex = summaryPrompt !== undefined
+        ? statements.push(env.DB.prepare('SELECT value FROM summary_prompts WHERE account = ?').bind(account)) - 1
+        : -1;
+      const results = statements.length === 1 ? [await statements[0].all()] : statements.length ? await env.DB.batch(statements) : [];
+      const states = results[readIndex]?.results.map(({ id, read }) => ({ id, read: Boolean(read) })) ?? [];
+      return reply(promptIndex < 0 ? { states } : { states, summaryPrompt: results[promptIndex].results[0]?.value ?? null });
     } catch {
-      console.error(JSON.stringify({ event: 'read_sync_failed' }));
-      return reply({ error: 'Read sync unavailable.' }, 503);
+      console.error(JSON.stringify({ event: 'cloud_sync_failed' }));
+      return reply({ error: 'Cloud sync unavailable.' }, 503);
     }
   },
 };

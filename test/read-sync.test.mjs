@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
+import worker from '../cloud-sync/worker.mjs';
 import { ReaderReadSync } from '../src/read-sync.mjs';
 import { ReaderStore } from '../src/store.mjs';
+import { defaultPrompt } from '../src/summary-prompt.mjs';
 
 const story = { id: 42, title: 'Story', url: 'https://example.com/', discussionUrl: 'https://news.ycombinator.com/item?id=42' };
 const endpoint = 'https://reader.example/v1/read-state/sync';
@@ -31,8 +34,9 @@ function cloud() {
     request: async (url, { body }) => {
       assert.equal(url, endpoint);
       calls++;
-      const { userId, queryIds, changes, ...extra } = JSON.parse(body);
+      const { userId, queryIds, changes, summaryPrompt, ...extra } = JSON.parse(body);
       assert.equal(userId, testUserId);
+      assert.equal(summaryPrompt, null);
       assert.deepEqual(extra, {});
       const ids = new Set(queryIds);
       for (const { id, read, importOnly } of changes) {
@@ -79,6 +83,102 @@ test('two devices sync in both directions, import only once and preserve a cloud
   assert.notEqual(other.key, account.key);
   b.sync.setEnabled(other, true);
   assert.deepEqual(b.store.pendingReads(other.key, 10), []);
+});
+
+function workerRequest(t) {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  for (const file of ['0001_read_state.sql', '0002_summary_prompts.sql']) {
+    db.exec(readFileSync(new URL(`../cloud-sync/migrations/${file}`, import.meta.url), 'utf8'));
+  }
+  const all = (sql, params) => ({ results: db.prepare(sql).all(...params) });
+  const env = {
+    DB: {
+      prepare: (sql) => ({ bind: (...params) => ({ all: () => all(sql, params) }) }),
+      batch(statements) {
+        db.exec('BEGIN');
+        try {
+          const results = statements.map((statement) => statement.all());
+          db.exec('COMMIT');
+          return results;
+        } catch (error) {
+          db.exec('ROLLBACK');
+          throw error;
+        }
+      },
+    },
+    READ_SYNC_HMAC_KEY: 'test-sync-key',
+    SOURCE_LIMIT: { limit: () => ({ success: true }) },
+    ACCOUNT_LIMIT: { limit: () => ({ success: true }) },
+  };
+  return (url, init) => worker.fetch(new Request(url, init), env);
+}
+
+test('legacy prompt imports without replacing a cloud template, and resets sync to the same account', async (t) => {
+  const request = workerRequest(t);
+  const a = setup(t, request);
+  const b = setup(t, request);
+  const account = await a.sync.account();
+  const setLegacy = (store, value) => store.db.prepare("INSERT INTO settings VALUES ('summary_prompt', ?)").run(value);
+  const migrated = 'Summarize {article_url} and {discussion_url} in English.';
+  const stale = 'Read {帖子链接} and {评论链接} in Spanish.';
+  setLegacy(a.store, migrated);
+  setLegacy(b.store, stale);
+  assert.equal(a.store.prompt(account.key), migrated);
+  a.sync.setEnabled(account, true);
+  assert.equal((await a.sync.sync([story.id])).error, '');
+  assert.equal(a.store.promptRecord(account.key).pending, null);
+
+  assert.equal(await b.sync.readPrompt(account), stale);
+  b.sync.setEnabled(account, true);
+  assert.equal(await b.sync.readPrompt(account), migrated);
+  assert.equal(b.store.promptRecord(account.key), undefined, 'settings reads do not mutate SQLite');
+  await b.sync.sync([]);
+  assert.equal(b.store.prompt(account.key), migrated);
+  const template = await b.sync.readPrompt(account);
+  assert.equal(b.store.open(story.id, 'worker', account.key, template).prompt,
+    `Summarize ${story.url} and ${story.discussionUrl} in English.`);
+
+  b.store.savePrompt(null, account.key);
+  await b.sync.sync([]);
+  assert.equal(await a.sync.readPrompt(account), defaultPrompt);
+  assert.equal(a.store.prompt(account.key), migrated, 'read-only lookup does not replace the offline cache');
+  await a.sync.sync([]);
+  assert.equal(a.store.prompt(account.key), defaultPrompt);
+
+  b.codex.userId = 'user-Other';
+  const other = await b.sync.account();
+  b.sync.setEnabled(other, true);
+  await b.sync.sync([]);
+  assert.equal(b.store.prompt(other.key), defaultPrompt);
+  assert.equal(b.store.promptRecord(other.key).pending, null);
+});
+
+test('offline edits survive and a response cannot replace a newer local prompt', async (t) => {
+  const request = workerRequest(t);
+  const a = setup(t, request);
+  const b = setup(t, request);
+  const account = await a.sync.account();
+  const sent = 'Summarize {article_url} and {discussion_url}.';
+  const newer = 'Compare {article_url} with {discussion_url}.';
+  a.sync.setEnabled(account, true);
+  b.sync.setEnabled(account, true);
+  a.store.savePrompt(sent, account.key);
+  a.sync.request = async () => { throw new Error('Offline'); };
+  assert.match((await a.sync.sync([])).error, /saved on this device/);
+  assert.equal(await a.sync.readPrompt(account), sent);
+  assert.equal(await b.sync.readPrompt(account), defaultPrompt);
+  a.sync.request = async (...args) => {
+    const result = await request(...args);
+    a.store.savePrompt(newer, account.key);
+    return result;
+  };
+  await a.sync.sync([]);
+  assert.equal(a.store.prompt(account.key), newer);
+  assert.equal(await b.sync.readPrompt(account), sent);
+  a.sync.request = request;
+  assert.equal((await a.sync.sync([])).error, '');
+  assert.equal(await b.sync.readPrompt(account), newer);
 });
 
 test('offline changes survive errors and a response does not acknowledge newer edits', async (t) => {

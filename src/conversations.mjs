@@ -30,8 +30,8 @@ export class ReaderConversations {
     this.writers = new Set();
   }
 
-  open(id, account) {
-    const run = this.store.open(id, this.owner, account);
+  open(id, account, template) {
+    const run = this.store.open(id, this.owner, account, template);
     if (run) this.work(run, () => this.generate(run));
     else this.refresh(id);
     return this.snapshot(id);

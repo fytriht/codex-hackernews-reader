@@ -22,17 +22,17 @@ Open **Hacker News Reader** from the Codex sidebar.
 ## Read and follow up
 
 - Use **Today** for the live top 10 or **Archive** for the latest seven daily editions. The reader remembers which stories you've opened.
-- Select a story to summarize its article and discussion. Summaries are in Simplified Chinese by default. Edit **Summary prompt** in settings to change the language or focus for new summaries. Keep `{article_url}` and `{discussion_url}` in the prompt.
+- Select a story to summarize its article and discussion. Summaries are in Simplified Chinese by default. To customize new summaries, open the **Hacker News Reader** plugin details and choose **Settings → Summaries → Summary prompt**. Keep `{article_url}` and `{discussion_url}` in the template. Clear the field and save to restore the default.
 - In the **Hacker News Reader** plugin details, open **Settings** and choose **Summary model**. The default is GPT-6.1 Terra. The choice applies to first-time summaries, regenerations, and retries. Each summary keeps the model it started with.
 - On macOS, select **Open Codex session** after the summary finishes to ask follow-up questions in the same chat.
 
-## Sync read status
+## Sync read status and the summary prompt
 
 Open **Cloud sync** in the plugin's **Settings** on each computer and use the same ChatGPT account in Codex. The switch is off by default. The Reader checks for changes when it opens or regains focus and every 30 seconds while visible. Local changes made offline sync when the connection returns.
 
-Cloud sync requires a Codex version that returns your ChatGPT user ID. It sends that ID, story IDs, and read or unread status to Cloudflare. Anyone who knows your user ID can read or change the synced status.
+Cloud sync requires a Codex version that returns your ChatGPT user ID. It sends that ID, story IDs, read or unread status, and your summary prompt to Cloudflare. Anyone who knows your user ID can read or change the synced data, so keep private information out of the template.
 
-If you used the previous version of cloud sync, turn it on again on each device to start a fresh sync profile. On first enable, local reads under the current profile are imported where cloud records are missing.
+On first sync, local reads and the previous Reader settings panel's custom prompt fill in missing cloud values. If a prompt already exists in the cloud, the Reader uses that version.
 
 ## Development
 
