@@ -139,10 +139,10 @@ export class CodexClient {
     return models;
   }
 
-  async accountEmail() {
+  async accountUserId() {
     await this.connect();
-    const { account } = await this.request('account/read', { refreshToken: false }, 2_000);
-    return account?.type === 'chatgpt' ? account.email : null;
+    const { account, userId } = await this.request('account/read', { refreshToken: false }, 2_000);
+    return account?.type === 'chatgpt' ? userId ?? null : null;
   }
 
   async modelOptions(model) {

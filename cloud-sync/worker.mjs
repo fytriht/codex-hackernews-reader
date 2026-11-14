@@ -1,4 +1,4 @@
-import { isStoryId, maxChanges, maxQueryIds, normalizeEmail, readSyncPath } from '../src/read-sync-protocol.mjs';
+import { isStoryId, isUserId, maxChanges, maxQueryIds, readSyncPath } from '../src/read-sync-protocol.mjs';
 
 const maxBodyBytes = 24_000;
 const encoder = new TextEncoder();
@@ -32,10 +32,10 @@ async function readBody(request) {
   }
 }
 
-async function accountKey(email, secret) {
+async function accountKey(userId, secret) {
   if (!secret) throw new Error('Cloud sync key is missing.');
   const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const signature = await crypto.subtle.sign('HMAC', key, encoder.encode(email));
+  const signature = await crypto.subtle.sign('HMAC', key, encoder.encode(userId));
   return Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
@@ -52,16 +52,15 @@ export default {
       if (!(await env.SOURCE_LIMIT.limit({ key: source })).success) return reply({ error: 'Too many requests.' }, 429);
       const body = await readBody(request);
       if (body === undefined) return reply({ error: 'Request too large.' }, 413);
-      const email = normalizeEmail(body?.email);
-      const { queryIds, changes } = body ?? {};
-      if (!email || !Array.isArray(queryIds) || queryIds.length > maxQueryIds || !queryIds.every(isStoryId) ||
+      const { userId, queryIds, changes } = body ?? {};
+      if (!isUserId(userId) || !Array.isArray(queryIds) || queryIds.length > maxQueryIds || !queryIds.every(isStoryId) ||
           !Array.isArray(changes) || changes.length > maxChanges || !changes.every((change) => (
             change && isStoryId(change.id) && typeof change.read === 'boolean' &&
             typeof change.importOnly === 'boolean' && (!change.importOnly || change.read)
           )) || new Set(changes.map(({ id }) => id)).size !== changes.length) {
         return reply({ error: 'Invalid sync request.' }, 400);
       }
-      const account = await accountKey(email, env.READ_SYNC_HMAC_KEY);
+      const account = await accountKey(userId, env.READ_SYNC_HMAC_KEY);
       if (!(await env.ACCOUNT_LIMIT.limit({ key: account })).success) return reply({ error: 'Too many requests.' }, 429);
       const ids = [...new Set([...queryIds, ...changes.map(({ id }) => id)])];
       if (!ids.length) return reply({ states: [] });

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { isStoryId, maxChanges, normalizeEmail } from './read-sync-protocol.mjs';
+import { isStoryId, isUserId, maxChanges } from './read-sync-protocol.mjs';
 
-export const cloudSyncSignIn = 'Sign in to Codex with a ChatGPT account that has an email address to use cloud sync.';
+export const cloudSyncSignIn = 'Cloud sync requires a ChatGPT user ID. Sign in to an up-to-date version of Codex with your ChatGPT account.';
 
 export class ReaderReadSync {
   constructor(store, codex, endpoint, request = fetch) {
@@ -18,8 +18,10 @@ export class ReaderReadSync {
   }
 
   async resolveAccount() {
-    const email = normalizeEmail(await this.codex.accountEmail().catch(() => null));
-    return email ? { email, key: createHash('sha256').update(email).digest('hex') } : { email: null, key: '' };
+    const userId = await this.codex.accountUserId().catch(() => null);
+    return isUserId(userId)
+      ? { userId, key: createHash('sha256').update(userId).digest('hex') }
+      : { userId: null, key: '' };
   }
 
   snapshot({ key }, ids, error = '') {
@@ -51,7 +53,7 @@ export class ReaderReadSync {
         redirect: 'error',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: account.email,
+          userId: account.userId,
           queryIds: ids,
           changes: sent.map(({ id, read, import_only }) => ({ id, read: Boolean(read), importOnly: Boolean(import_only) })),
         }),

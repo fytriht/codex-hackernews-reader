@@ -188,7 +188,7 @@ server.registerTool(settings.readTool, {
   return dataResult({
     schema: { type: 'object', properties: {
       summaryModel: { type: 'string', title: 'Summary model', description, enum: [...models] },
-      cloudSyncEnabled: { type: 'boolean', title: 'Cloud sync', description: account.email ? cloudSyncDescription : cloudSyncSignIn },
+      cloudSyncEnabled: { type: 'boolean', title: 'Cloud sync', description: account.userId ? cloudSyncDescription : cloudSyncSignIn },
     } },
     values,
     layout: [
@@ -204,9 +204,9 @@ server.registerTool(settings.updateTool, {
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 }, async ({ set: { summaryModel, cloudSyncEnabled } }) => {
   const account = await readSync.account();
-  if (cloudSyncEnabled && !account.email) return { isError: true, content: [{ type: 'text', text: cloudSyncSignIn }] };
+  if (cloudSyncEnabled && !account.userId) return { isError: true, content: [{ type: 'text', text: cloudSyncSignIn }] };
   if (summaryModel !== undefined) await codex.modelOptions(summaryModel);
-  if (cloudSyncEnabled !== undefined && account.email) readSync.setEnabled(account, cloudSyncEnabled);
+  if (cloudSyncEnabled !== undefined && account.userId) readSync.setEnabled(account, cloudSyncEnabled);
   if (summaryModel !== undefined) store.saveSummaryModel(summaryModel);
   return dataResult({ values: readerSettingsValues(account) });
 });

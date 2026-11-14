@@ -8,7 +8,7 @@ import { ReaderStore } from '../src/store.mjs';
 
 const story = { id: 42, title: 'Story', url: 'https://example.com/', discussionUrl: 'https://news.ycombinator.com/item?id=42' };
 const endpoint = 'https://reader.example/v1/read-state/sync';
-const testEmail = 'reader@example.com';
+const testUserId = 'user-Reader';
 
 function setup(t, request) {
   const dir = mkdtempSync(join(tmpdir(), 'hn-read-sync-'));
@@ -18,7 +18,7 @@ function setup(t, request) {
     rmSync(dir, { recursive: true, force: true });
   });
   store.addIssue([story]);
-  const codex = { email: testEmail, async accountEmail() { return this.email; } };
+  const codex = { userId: testUserId, async accountUserId() { return this.userId; } };
   const sync = new ReaderReadSync(store, codex, endpoint, request);
   return { store, sync, codex };
 }
@@ -31,15 +31,16 @@ function cloud() {
     request: async (url, { body }) => {
       assert.equal(url, endpoint);
       calls++;
-      const { email, queryIds, changes, ...extra } = JSON.parse(body);
+      const { userId, queryIds, changes, ...extra } = JSON.parse(body);
+      assert.equal(userId, testUserId);
       assert.deepEqual(extra, {});
       const ids = new Set(queryIds);
       for (const { id, read, importOnly } of changes) {
-        const key = `${email}:${id}`;
+        const key = `${userId}:${id}`;
         if (!importOnly || !reads.has(key)) reads.set(key, read);
         ids.add(id);
       }
-      return Response.json({ states: [...ids].map((id) => ({ id, read: reads.get(`${email}:${id}`) ?? false })) });
+      return Response.json({ states: [...ids].map((id) => ({ id, read: reads.get(`${userId}:${id}`) ?? false })) });
     },
   };
 }
@@ -73,8 +74,9 @@ test('two devices sync in both directions, import only once and preserve a cloud
   await b.sync.sync([story.id]);
   assert.deepEqual((await a.sync.sync([story.id])).states, [{ id: story.id, read: false }]);
 
-  b.codex.email = 'other@example.com';
+  b.codex.userId = 'user-reader';
   const other = await b.sync.account();
+  assert.notEqual(other.key, account.key);
   b.sync.setEnabled(other, true);
   assert.deepEqual(b.store.pendingReads(other.key, 10), []);
 });
@@ -110,9 +112,20 @@ test('switching accounts while a response is in flight keeps the old queue and h
   store.setRead(story.id, true, account.key);
   sync.request = async (...args) => {
     const response = await remote.request(...args);
-    codex.email = 'other@example.com';
+    codex.userId = 'user-Other';
     return response;
   };
   assert.deepEqual((await sync.sync([story.id])).states, [{ id: story.id, read: false }]);
   assert.equal(store.pendingReads(account.key, 10)[0].read, 1);
+});
+
+test('a Codex runtime without a user ID keeps read state local', async (t) => {
+  const remote = cloud();
+  const { sync, store, codex } = setup(t, remote.request);
+  codex.userId = undefined;
+  const account = await sync.account();
+  assert.deepEqual(account, { userId: null, key: '' });
+  store.setRead(story.id, true, account.key);
+  assert.deepEqual((await sync.sync([story.id])).states, [{ id: story.id, read: true }]);
+  assert.equal(remote.calls, 0);
 });

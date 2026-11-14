@@ -30,7 +30,9 @@ Open **Hacker News Reader** from the Codex sidebar.
 
 Open **Cloud sync** in the plugin's **Settings** on each computer and use the same ChatGPT account in Codex. The switch is off by default. The Reader checks for changes when it opens or regains focus and every 30 seconds while visible. Local changes made offline sync when the connection returns.
 
-Cloud sync sends your Codex email, story IDs, and read or unread status to Cloudflare. Anyone who knows your email can read or change the synced status. Each device's existing read history is imported when sync is first enabled, with existing cloud status taking precedence.
+Cloud sync requires a Codex version that returns your ChatGPT user ID. It sends that ID, story IDs, and read or unread status to Cloudflare. Anyone who knows your user ID can read or change the synced status.
+
+If you used the previous version of cloud sync, turn it on again on each device to start a fresh sync profile. On first enable, local reads under the current profile are imported where cloud records are missing.
 
 ## Development
 

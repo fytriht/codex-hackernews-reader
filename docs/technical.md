@@ -8,10 +8,11 @@ From the repository root, run `npm ci` and `npm run dev`, then open [localhost:5
 
 ## Cloud sync
 
-- The plugin exposes `cloudSyncEnabled` through `settings.read` and `settings.update`. It obtains the active account's email from Codex App Server via `account/read`. The switch and pending changes are stored locally per account.
+- The plugin exposes `cloudSyncEnabled` through `settings.read` and `settings.update`. It reads the top-level `userId` from Codex App Server's `account/read` response for ChatGPT accounts. The switch and pending changes are stored locally under the SHA-256 hash of the case-sensitive user ID. Cloud sync requires a runtime that provides this field.
 - The Reader requests a sync at startup, when it regains focus, after a local read change, and every 30 seconds while visible. Each story has at most one pending state per account. A successful upload clears that state only if it has not changed since the request began. Failed uploads remain pending.
-- The MCP server sends a JSON body to `POST /v1/read-state/sync`. It contains `email`, up to 100 `queryIds`, and up to 100 `changes`. Each change contains `id`, `read`, and `importOnly`. The Worker returns `states` with an `id` and a boolean `read` for every queried or submitted story.
-- The Worker normalizes the email and derives the D1 account key using HMAC-SHA-256. D1 stores the derived key, the story ID, and its read state. The email is omitted from application logs. The endpoint uses the email to look up the account, so anyone who knows the email can query or change its read state. Requests are rate-limited by source and account.
+- The MCP server sends a JSON body to `POST /v1/read-state/sync`. It contains `userId`, up to 100 `queryIds`, and up to 100 `changes`. Each change contains `id`, `read`, and `importOnly`. The Worker returns `states` with an `id` and a boolean `read` for every queried or submitted story.
+- The Worker derives the D1 account key from the user ID using HMAC-SHA-256. D1 stores the derived key, the story ID, and its read state. The user ID is omitted from application logs. Anyone who knows the user ID can query or change its read state. Requests are rate-limited by source and account.
+- Update the Worker and plugin together. The Worker requires `userId`. The previous sync records and settings use different keys, so devices start with a new sync profile and the switch off.
 - First-time imports fill in missing cloud records. Subsequent writes overwrite the stored status in the order D1 applies them. If a write succeeds but its response is lost, a retry can overwrite a newer change from another device.
 
 ## Run the sync service locally
