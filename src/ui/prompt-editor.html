@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Summary prompt</title>
+  <!-- app styles -->
+</head>
+<body>
+  <main>
+    <h1 id="prompt-label">Summary prompt</h1>
+    <p id="prompt-help">Include <code>{article_url}</code> and <code>{discussion_url}</code>. Changes apply to new summaries.</p>
+    <form>
+      <textarea id="prompt" aria-labelledby="prompt-label" aria-describedby="prompt-help" spellcheck="false" disabled></textarea>
+      <p id="status" role="status">Loading prompt…</p>
+      <div class="actions">
+        <button id="retry" type="button" hidden>Retry</button>
+        <button id="restore" type="button" disabled>Restore default</button>
+        <button id="save" type="submit" disabled>Save prompt</button>
+      </div>
+    </form>
+  </main>
+  <!-- app script -->
+</body>
+</html>

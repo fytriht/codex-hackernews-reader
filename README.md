@@ -22,7 +22,7 @@ Open **Hacker News Reader** from the Codex sidebar.
 ## Read and follow up
 
 - Use **Today** for the live top 10 or **Archive** for the latest seven daily editions. The reader remembers which stories you've opened.
-- Select a story to summarize its article and discussion. Summaries are in Simplified Chinese by default. To customize new summaries, open the **Hacker News Reader** plugin details and choose **Settings → Summaries → Summary prompt**. Keep `{article_url}` and `{discussion_url}` in the template. Clear the field and save to restore the default.
+- Select a story to summarize its article and discussion. Summaries are in Simplified Chinese by default. To customize new summaries, open the **Hacker News Reader** plugin details and choose **Settings → Summaries → Edit summary prompt**. Keep `{article_url}` and `{discussion_url}` in the template. To reset, choose **Restore default** and then **Save prompt**.
 - In the **Hacker News Reader** plugin details, open **Settings** and choose **Summary model**. The default is GPT-6.1 Terra. The choice applies to first-time summaries, regenerations, and retries. Each summary keeps the model it started with.
 - On macOS, select **Open Codex session** after the summary finishes to ask follow-up questions in the same chat.
 

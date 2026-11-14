@@ -1,12 +1,14 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import packageInfo from '../package.json' with { type: 'json' };
-import { buildReader } from './build-reader.mjs';
+import { buildApp } from './build-reader.mjs';
 
 const dist = new URL('../plugin/dist/', import.meta.url);
 await mkdir(dist, { recursive: true });
 
-await writeFile(new URL('reader.html', dist), await buildReader());
+await Promise.all(['reader', 'prompt-editor'].map(async (name) => {
+  await writeFile(new URL(`${name}.html`, dist), await buildApp(name));
+}));
 
 await build({
   entryPoints: ['src/server.mjs'],

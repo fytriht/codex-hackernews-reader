@@ -1,4 +1,5 @@
 import { moveDate, utcDate } from '../src/dates.mjs';
+import { defaultPrompt, isSummaryPrompt } from '../src/summary-prompt.mjs';
 
 const unreadDate = moveDate(utcDate(), -3);
 const sampleStories = [
@@ -24,6 +25,7 @@ const reads = new Map();
 const regenerations = new Map();
 const sampleCompletedAt = Date.now() - 15 * 60_000;
 let sequence = 1;
+let summaryPrompt = defaultPrompt;
 
 function listIssue(date = utcDate()) {
   const base = Date.parse(date) / 86_400_000 * 100;
@@ -77,6 +79,12 @@ const tools = {
     return { read };
   },
   sync_hn_read_state: () => ({ states: [], error: '' }),
+  get_hn_summary_prompt: () => ({ prompt: summaryPrompt }),
+  save_hn_summary_prompt({ prompt }) {
+    if (!isSummaryPrompt(prompt)) throw new Error('Include both {article_url} and {discussion_url}.');
+    summaryPrompt = prompt;
+    return { prompt: summaryPrompt };
+  },
   open_hn_session() {
     throw new Error('Codex sessions are available from the desktop plugin.');
   },

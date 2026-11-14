@@ -1,15 +1,19 @@
 import { createServer } from 'node:http';
-import { buildReader } from './build-reader.mjs';
+import { buildApp } from './build-reader.mjs';
 
 const host = '127.0.0.1';
 const port = 5173;
 const url = `http://${host}:${port}/`;
-const page = (await buildReader({ conditions: ['reader-preview'] }))
-  .replace('</title>', ' · UI preview</title>\n  <link rel="icon" href="data:,">');
+const pages = new Map(await Promise.all(['reader', 'prompt-editor'].map(async (name) => [
+  `/${name}.html`,
+  (await buildApp(name, { conditions: ['reader-preview'] }))
+    .replace('</title>', ' · UI preview</title>\n  <link rel="icon" href="data:,">'),
+])));
 
 const server = createServer((request, response) => {
   const path = request.url.split('?', 1)[0];
-  if (path !== '/' && path !== '/reader.html') {
+  const page = pages.get(path === '/' ? '/reader.html' : path);
+  if (!page) {
     response.writeHead(404).end();
     return;
   }
