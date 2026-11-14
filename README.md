@@ -1,39 +1,29 @@
 # Hacker News Reader for Codex
 
-An unofficial Codex Desktop plugin for browsing the daily Hacker News top 10. Open a story to get a streaming summary of the article and its discussion, then continue in the same Codex chat to ask follow-up questions.
+Catch up on the daily Hacker News top 10 in Codex Desktop. This unofficial plugin summarizes articles and their Hacker News discussions and lets you ask follow-up questions in the same Codex chat.
 
-![Hacker News Reader in Codex Desktop, showing archived stories alongside a story and discussion summary](docs/hn-reader-screenshot.png)
+![Hacker News Reader in Codex Desktop with the daily archive, a discussion summary, and the story menu](docs/hn-reader-screenshot.png)
+
+## Read Hacker News in Codex
+
+- **Catch up on the top 10.** Open **Today** for the live list or **Archive** for the last seven daily editions. Unread stories are marked so you can pick up where you left off.
+- **Get the gist.** Select a story to see a summary of the article and its Hacker News discussion as it’s generated. Open the original article or discussion from the story menu.
+- **Ask follow-up questions.** On macOS, choose **Open Codex session** from the story menu to continue in the chat that generated the summary.
 
 ## Install
 
-You'll need Codex Desktop, the `codex` CLI on your PATH, and Node.js 22.13 or later. Live summaries require a signed-in Codex account with access to the selected summary model.
-
-Clone this repository and run these commands from its root:
+You’ll need Codex Desktop, the `codex` CLI on your PATH, and Node.js 22.13 or later. To generate summaries, sign in to Codex with an account that can use your selected model.
 
 ```sh
+git clone https://github.com/fytriht/codex-hackernews-reader.git
+cd codex-hackernews-reader
 npm ci
 npm run setup
 ```
 
 Open **Hacker News Reader** from the Codex sidebar.
 
-## Read and follow up
+## Customize your reading experience
 
-- Use **Today** for the live top 10 or **Archive** for the latest seven daily editions. The reader remembers which stories you've opened.
-- Select a story to summarize its article and discussion. Summaries are in Simplified Chinese by default. To customize new summaries, open the **Hacker News Reader** plugin details and choose **Settings → Summaries → Edit summary prompt**. Keep `{article_url}` and `{discussion_url}` in the template. To reset, choose **Restore default** and then **Save prompt**.
-- In the **Hacker News Reader** plugin details, open **Settings** and choose **Summary model**. The default is GPT-6.1 Terra. The choice applies to first-time summaries, regenerations, and retries. Each summary keeps the model it started with.
-- On macOS, select **Open Codex session** after the summary finishes to ask follow-up questions in the same chat.
-
-## Sync read status and the summary prompt
-
-Open **Cloud sync** in the plugin's **Settings** on each computer and select the same ChatGPT workspace in Codex. The switch is off by default. The Reader checks for changes when it opens or regains focus and every 30 seconds while visible. Local changes made offline sync when the connection returns.
-
-Cloud sync requires a Codex version that returns your ChatGPT workspace ID. It sends that ID, story IDs, read or unread status, and the summary prompt to Cloudflare. Members with sync enabled in the same workspace share this data. Anyone who knows the workspace ID can read or change the synced data, so keep private information out of the template.
-
-After upgrading from user-based sync, turn on cloud sync again. Workspace sync starts with a fresh profile. On first sync, local reads in the current profile and any eligible template from the old Reader settings panel fill in missing cloud values. If a prompt already exists in the cloud, the Reader uses that version.
-
-## Development
-
-Run `npm run bump` to increment the patch version in `package.json`, `package-lock.json`, and the plugin manifest. Run `npm run setup` to build and install the current version locally.
-
-See the [technical documentation](docs/technical.md) for the browser preview, cloud sync implementation, and deployment.
+- **Change the summary language or format.** Summaries default to Simplified Chinese. In the plugin’s **Settings → Summaries**, choose **Edit summary prompt** to customize them or **Summary model** to pick a model.
+- **Sync across computers.** Enable **Cloud sync** in the plugin’s **Settings → Reading** on each computer and use the same ChatGPT workspace in Codex. Read status and the summary prompt are shared within the workspace.
