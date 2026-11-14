@@ -7,7 +7,7 @@ plugin_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 server="$plugin_dir/dist/server.cjs"
 
 if [ ! -f "$server" ]; then
-    printf '%s\n' 'Build Hacker News Reader with npm run build, then reinstall the plugin.' >&2
+  printf '%s\n' 'Run npm run setup from the Hacker News Reader repository to build and install the plugin.' >&2
   exit 1
 fi
 

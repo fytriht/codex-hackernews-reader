@@ -11,6 +11,11 @@ icon = "run"
 command = "npm run dev"
 
 [[actions]]
-name = "Reinstall"
+name = "Bump Version"
 icon = "tool"
-command = "npm run reinstall"
+command = "npm run bump"
+
+[[actions]]
+name = "Setup Plugin"
+icon = "tool"
+command = "npm run setup"

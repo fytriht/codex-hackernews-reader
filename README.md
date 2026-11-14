@@ -12,9 +12,7 @@ Clone this repository and run these commands from its root:
 
 ```sh
 npm ci
-npm run build
-codex plugin marketplace add .
-codex plugin add hn-reader@hn-reader-local
+npm run setup
 ```
 
 Open **Hacker News Reader** from the Codex sidebar.
@@ -35,5 +33,7 @@ Cloud sync requires a Codex version that returns your ChatGPT user ID. It sends 
 On first sync, local reads and the previous Reader settings panel's custom prompt fill in missing cloud values. If a prompt already exists in the cloud, the Reader uses that version.
 
 ## Development
+
+Run `npm run bump` to increment the patch version in `package.json`, `package-lock.json`, and the plugin manifest. Run `npm run setup` to build and install the current version locally.
 
 See the [technical documentation](docs/technical.md) for the browser preview, cloud sync implementation, and deployment.

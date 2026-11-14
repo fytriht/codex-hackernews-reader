@@ -14,8 +14,9 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "bump": "npm version patch --no-git-tag-version && node scripts/sync-plugin-version.mjs",
     "dev": "node scripts/preview.mjs",
-    "reinstall": "npm version patch --no-git-tag-version && npm run build && codex plugin marketplace add . && codex plugin add hn-reader@hn-reader-local",
+    "setup": "npm run build && codex plugin marketplace add . && codex plugin add hn-reader@hn-reader-local",
     "test": "node --test"
   },
   "dependencies": {
