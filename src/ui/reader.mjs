@@ -1,4 +1,4 @@
-import { app } from '#reader-host';
+import { createApp } from '#reader-host';
 import { cjkFriendly } from '@mdit/plugin-cjk-friendly';
 import DOMPurify from 'dompurify';
 import MarkdownIt from 'markdown-it';
@@ -7,6 +7,7 @@ import { createSmoothStream, createSourceSync } from 'smooth-stream-text';
 import { displayDate, displayRange, moveDate, recentDates, utcDate } from '../dates.mjs';
 import { maxQueryIds } from '../read-sync-protocol.mjs';
 
+const app = createApp();
 const replyMarkdown = new MarkdownIt({ html: true, linkify: true }).use(cjkFriendly);
 const el = (id) => document.getElementById(id);
 const listPane = el('issue-pane');

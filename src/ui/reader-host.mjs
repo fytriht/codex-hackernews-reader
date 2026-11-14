@@ -1,3 +1,5 @@
 import { App } from '@modelcontextprotocol/ext-apps';
 
-export const app = new App({ name: 'Hacker News Reader', version: '0.2.17' });
+export function createApp(options) {
+  return new App({ name: 'Hacker News Reader', version: '0.2.17' }, {}, options);
+}

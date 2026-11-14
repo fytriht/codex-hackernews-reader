@@ -227,7 +227,7 @@ server.registerTool(settings.readTool, {
     layout: [
       { kind: 'group', title: 'Summaries', items: [
         { kind: 'property', property: 'summaryModel' },
-        { kind: 'tool', tool: promptEditorTool, description: 'Customize the template for first-time summaries.' },
+        { kind: 'tool', tool: promptEditorTool, description: 'Customize the summary template.' },
       ] },
       { kind: 'group', title: 'Reading', items: [{ kind: 'property', property: 'cloudSyncEnabled' }] },
     ],

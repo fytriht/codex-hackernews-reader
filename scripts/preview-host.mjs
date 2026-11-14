@@ -90,7 +90,7 @@ const tools = {
   },
 };
 
-export const app = {
+const app = {
   async connect() {},
   getHostContext() {
     const theme = new URLSearchParams(location.search).get('theme') === 'dark' ? 'dark' : 'light';
@@ -108,3 +108,5 @@ export const app = {
     return { isError: true };
   },
 };
+
+export const createApp = () => app;

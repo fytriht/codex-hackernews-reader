@@ -1,5 +1,9 @@
-import { app } from '#reader-host';
+import { createApp } from '#reader-host';
 import { defaultPrompt, isSummaryPrompt, maxPromptLength } from '../summary-prompt.mjs';
+
+// Keep the settings dialog at the size chosen by the host when it opens.
+const app = createApp({ autoResize: false });
+document.documentElement.classList.toggle('embedded', window.parent !== window);
 
 const form = document.querySelector('form');
 const prompt = document.querySelector('#prompt');
