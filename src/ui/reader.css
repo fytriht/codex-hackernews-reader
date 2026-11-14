@@ -150,7 +150,7 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
   min-width: 0;
 }
 .story-header { grid-area: title; margin-block-start: calc(var(--reading-top) - var(--actions-top)); }
-#story-title { font-size: clamp(25px, 4cqw, 34px); font-weight: var(--weight-semibold); line-height: 1.13; letter-spacing: -.035em; text-wrap: pretty; overflow-wrap: anywhere; }
+#story-title { font-size: clamp(24px, 4cqw, 28px); font-weight: var(--weight-semibold); line-height: 1.13; letter-spacing: -.035em; text-wrap: pretty; overflow-wrap: anywhere; }
 .story-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 9px; margin-top: 9px; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
 .summary-generated { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 5px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .summary-generated-separator { margin-inline-end: 4px; }
