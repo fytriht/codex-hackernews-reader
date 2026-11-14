@@ -73,6 +73,7 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
 .edition-label .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .edition-date { flex: none; font-size: 13px; font-variant-numeric: tabular-nums; }
 .edition-status { display: flex; align-items: center; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.edition-toggle[aria-expanded="true"] .edition-status .status-dot,
 .edition-status .status-dot:not(.unread-dot) { display: none; }
 .edition-range { padding: 8px 16px 3px; font-size: 11px; font-variant-numeric: tabular-nums; }
 .today-issue .edition-range { padding-top: 12px; }
