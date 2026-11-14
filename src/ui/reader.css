@@ -177,7 +177,7 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
   background: var(--background);
   box-shadow: 0 2px 8px light-dark(#0000000a, #00000030);
 }
-@container story-detail (width < 1120px) {
+@container story-detail (width < 1032px) {
   .story-actions-toggle[aria-expanded="false"] + .story-actions { display: none; }
   .story-actions {
     position: absolute;
@@ -264,7 +264,7 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
 .reply-body th { background: var(--surface); font-weight: var(--weight-semibold); }
 .reply-body :is(ul, ol) { padding-inline-start: 22px; }
 .reply-body li + li { margin-block-start: 4px; }
-@container story-detail (width >= 1120px) {
+@container story-detail (width >= 1032px) {
   .story-controls { position: sticky; inset-block-start: var(--actions-top); }
   .story-actions-toggle { display: none; }
 }
