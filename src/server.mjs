@@ -184,7 +184,7 @@ const settingsValues = z.strictObject({
 const settingsOutput = z.strictObject({ values: settingsValues });
 const modelField = z.object({ type: z.literal('string'), title: z.string(), description: z.string(), enum: z.array(z.string()).nonempty() });
 const cloudSyncField = z.object({ type: z.literal('boolean'), title: z.string(), description: z.string() });
-const cloudSyncDescription = 'Sync your read status and summary prompt. Use the same ChatGPT account and turn on Cloud sync on each device.';
+const cloudSyncDescription = 'Devices with Cloud sync enabled share read status and the summary prompt within the same ChatGPT workspace.';
 const readerSettingsValues = (account) => ({
   summaryModel: store.summaryModel(),
   cloudSyncEnabled: Boolean(store.readSyncAccount(account.key)?.enabled),
@@ -221,7 +221,7 @@ server.registerTool(settings.readTool, {
   return dataResult({
     schema: { type: 'object', properties: {
       summaryModel: { type: 'string', title: 'Summary model', description, enum: [...models] },
-      cloudSyncEnabled: { type: 'boolean', title: 'Cloud sync', description: account.userId ? cloudSyncDescription : cloudSyncSignIn },
+      cloudSyncEnabled: { type: 'boolean', title: 'Cloud sync', description: account.chatgptAccountId ? cloudSyncDescription : cloudSyncSignIn },
     } },
     values,
     layout: [
@@ -240,9 +240,9 @@ server.registerTool(settings.updateTool, {
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
 }, async ({ set: { summaryModel, cloudSyncEnabled } }) => {
   const account = await readSync.account();
-  if (cloudSyncEnabled && !account.userId) return { isError: true, content: [{ type: 'text', text: cloudSyncSignIn }] };
+  if (cloudSyncEnabled && !account.chatgptAccountId) return { isError: true, content: [{ type: 'text', text: cloudSyncSignIn }] };
   if (summaryModel !== undefined) await codex.modelOptions(summaryModel);
-  if (cloudSyncEnabled !== undefined && account.userId) readSync.setEnabled(account, cloudSyncEnabled);
+  if (cloudSyncEnabled !== undefined && account.chatgptAccountId) readSync.setEnabled(account, cloudSyncEnabled);
   if (summaryModel !== undefined) store.saveSummaryModel(summaryModel);
   if (cloudSyncEnabled === true) {
     const result = await readSync.sync([], account);

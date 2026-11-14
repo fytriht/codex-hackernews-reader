@@ -26,11 +26,11 @@ Open **Hacker News Reader** from the Codex sidebar.
 
 ## Sync read status and the summary prompt
 
-Open **Cloud sync** in the plugin's **Settings** on each computer and use the same ChatGPT account in Codex. The switch is off by default. The Reader checks for changes when it opens or regains focus and every 30 seconds while visible. Local changes made offline sync when the connection returns.
+Open **Cloud sync** in the plugin's **Settings** on each computer and select the same ChatGPT workspace in Codex. The switch is off by default. The Reader checks for changes when it opens or regains focus and every 30 seconds while visible. Local changes made offline sync when the connection returns.
 
-Cloud sync requires a Codex version that returns your ChatGPT user ID. It sends that ID, story IDs, read or unread status, and your summary prompt to Cloudflare. Anyone who knows your user ID can read or change the synced data, so keep private information out of the template.
+Cloud sync requires a Codex version that returns your ChatGPT workspace ID. It sends that ID, story IDs, read or unread status, and the summary prompt to Cloudflare. Members with sync enabled in the same workspace share this data. Anyone who knows the workspace ID can read or change the synced data, so keep private information out of the template.
 
-On first sync, local reads and the previous Reader settings panel's custom prompt fill in missing cloud values. If a prompt already exists in the cloud, the Reader uses that version.
+After upgrading from user-based sync, turn on cloud sync again. Workspace sync starts with a fresh profile. On first sync, local reads in the current profile and any eligible template from the old Reader settings panel fill in missing cloud values. If a prompt already exists in the cloud, the Reader uses that version.
 
 ## Development
 

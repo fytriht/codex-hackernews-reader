@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { isStoryId, isUserId, maxChanges } from './read-sync-protocol.mjs';
+import { accountKeyPrefix, isChatgptAccountId, isStoryId, maxChanges } from './read-sync-protocol.mjs';
 import { isSummaryPrompt } from './summary-prompt.mjs';
 
-export const cloudSyncSignIn = 'Cloud sync requires a ChatGPT user ID. Sign in to an up-to-date version of Codex with your ChatGPT account.';
+export const cloudSyncSignIn = 'Cloud sync requires a ChatGPT workspace ID. Sign in to an up-to-date version of Codex with your ChatGPT account.';
 
 export class ReaderReadSync {
   constructor(store, codex, endpoint, request = fetch) {
@@ -19,10 +19,10 @@ export class ReaderReadSync {
   }
 
   async resolveAccount() {
-    const userId = await this.codex.accountUserId().catch(() => null);
-    return isUserId(userId)
-      ? { userId, key: createHash('sha256').update(userId).digest('hex') }
-      : { userId: null, key: '' };
+    const chatgptAccountId = await this.codex.readChatgptAccountId().catch(() => null);
+    return isChatgptAccountId(chatgptAccountId)
+      ? { chatgptAccountId, key: createHash('sha256').update(accountKeyPrefix + chatgptAccountId).digest('hex') }
+      : { chatgptAccountId: null, key: '' };
   }
 
   snapshot({ key }, ids, error = '') {
@@ -43,7 +43,7 @@ export class ReaderReadSync {
       redirect: 'error',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        userId: account.userId,
+        chatgptAccountId: account.chatgptAccountId,
         queryIds: ids,
         changes: sent.map(({ id, read, import_only }) => ({ id, read: Boolean(read), importOnly: Boolean(import_only) })),
         summaryPrompt: prompt?.pending ? { value: prompt.value, importOnly: Boolean(prompt.import_only) } : null,

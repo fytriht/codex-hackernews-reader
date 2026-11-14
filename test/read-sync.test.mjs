@@ -11,7 +11,7 @@ import { defaultPrompt } from '../src/summary-prompt.mjs';
 
 const story = { id: 42, title: 'Story', url: 'https://example.com/', discussionUrl: 'https://news.ycombinator.com/item?id=42' };
 const endpoint = 'https://reader.example/v1/read-state/sync';
-const testUserId = 'user-Reader';
+const testAccountId = '3f9d8a1e-2b7c-4012-9345-4a5b6c7d8e9f';
 
 function setup(t, request) {
   const dir = mkdtempSync(join(tmpdir(), 'hn-read-sync-'));
@@ -21,7 +21,7 @@ function setup(t, request) {
     rmSync(dir, { recursive: true, force: true });
   });
   store.addIssue([story]);
-  const codex = { userId: testUserId, async accountUserId() { return this.userId; } };
+  const codex = { chatgptAccountId: testAccountId, async readChatgptAccountId() { return this.chatgptAccountId; } };
   const sync = new ReaderReadSync(store, codex, endpoint, request);
   return { store, sync, codex };
 }
@@ -34,17 +34,17 @@ function cloud() {
     request: async (url, { body }) => {
       assert.equal(url, endpoint);
       calls++;
-      const { userId, queryIds, changes, summaryPrompt, ...extra } = JSON.parse(body);
-      assert.equal(userId, testUserId);
+      const { chatgptAccountId, queryIds, changes, summaryPrompt, ...extra } = JSON.parse(body);
+      assert.equal(chatgptAccountId, testAccountId);
       assert.equal(summaryPrompt, null);
       assert.deepEqual(extra, {});
       const ids = new Set(queryIds);
       for (const { id, read, importOnly } of changes) {
-        const key = `${userId}:${id}`;
+        const key = `${chatgptAccountId}:${id}`;
         if (!importOnly || !reads.has(key)) reads.set(key, read);
         ids.add(id);
       }
-      return Response.json({ states: [...ids].map((id) => ({ id, read: reads.get(`${userId}:${id}`) ?? false })) });
+      return Response.json({ states: [...ids].map((id) => ({ id, read: reads.get(`${chatgptAccountId}:${id}`) ?? false })) });
     },
   };
 }
@@ -78,7 +78,7 @@ test('two devices sync in both directions, import only once and preserve a cloud
   await b.sync.sync([story.id]);
   assert.deepEqual((await a.sync.sync([story.id])).states, [{ id: story.id, read: false }]);
 
-  b.codex.userId = 'user-reader';
+  b.codex.chatgptAccountId = testAccountId.toUpperCase();
   const other = await b.sync.account();
   assert.notEqual(other.key, account.key);
   b.sync.setEnabled(other, true);
@@ -114,6 +114,16 @@ function workerRequest(t) {
   return (url, init) => worker.fetch(new Request(url, init), env);
 }
 
+test('the Worker requires a workspace ID', async (t) => {
+  const request = workerRequest(t);
+  const oldClient = await request(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ userId: testAccountId, queryIds: [story.id], changes: [] }),
+  });
+  assert.equal(oldClient.status, 400);
+});
+
 test('legacy prompt imports without replacing a cloud template, and resets sync to the same account', async (t) => {
   const request = workerRequest(t);
   const a = setup(t, request);
@@ -146,7 +156,7 @@ test('legacy prompt imports without replacing a cloud template, and resets sync 
   await a.sync.sync([]);
   assert.equal(a.store.prompt(account.key), defaultPrompt);
 
-  b.codex.userId = 'user-Other';
+  b.codex.chatgptAccountId = '3f9d8a1e-2b7c-4012-9345-4a5b6c7d8e90';
   const other = await b.sync.account();
   b.sync.setEnabled(other, true);
   await b.sync.sync([]);
@@ -212,19 +222,19 @@ test('switching accounts while a response is in flight keeps the old queue and h
   store.setRead(story.id, true, account.key);
   sync.request = async (...args) => {
     const response = await remote.request(...args);
-    codex.userId = 'user-Other';
+    codex.chatgptAccountId = '3f9d8a1e-2b7c-4012-9345-4a5b6c7d8e90';
     return response;
   };
   assert.deepEqual((await sync.sync([story.id])).states, [{ id: story.id, read: false }]);
   assert.equal(store.pendingReads(account.key, 10)[0].read, 1);
 });
 
-test('a Codex runtime without a user ID keeps read state local', async (t) => {
+test('a Codex runtime without a workspace ID keeps read state local', async (t) => {
   const remote = cloud();
   const { sync, store, codex } = setup(t, remote.request);
-  codex.userId = undefined;
+  codex.chatgptAccountId = undefined;
   const account = await sync.account();
-  assert.deepEqual(account, { userId: null, key: '' });
+  assert.deepEqual(account, { chatgptAccountId: null, key: '' });
   store.setRead(story.id, true, account.key);
   assert.deepEqual((await sync.sync([story.id])).states, [{ id: story.id, read: true }]);
   assert.equal(remote.calls, 0);
