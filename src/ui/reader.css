@@ -191,6 +191,7 @@ a { color: var(--link); text-underline-offset: 3px; cursor: default; }
 }
 .story-action:not(:disabled):hover { background: var(--hover); }
 .story-action:focus-visible { outline-offset: -2px; }
+.summary-generated { padding: 0 9px 4px; }
 .story-action-links { position: relative; margin-top: 4px; padding-top: 5px; }
 .story-action-links::before { position: absolute; inset: 0 9px auto; height: 1px; background: var(--line); content: ''; }
 #open-session:disabled { pointer-events: none; }

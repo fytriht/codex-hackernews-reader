@@ -21,7 +21,7 @@
           </button>
         </div>
         <div id="story-toolbar" class="story-toolbar" hidden>
-          <h2 id="story-title" tabindex="0" data-tooltip=""></h2>
+          <h2 id="story-title" tabindex="-1" data-tooltip=""></h2>
           <button id="toggle-story-actions" class="quiet-action toolbar-action" type="button" aria-label="Story actions" data-tooltip="Show story actions" aria-controls="story-actions" aria-expanded="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2.75"/><circle cx="6" cy="17" r="2.75"/><path d="M13 7h8m-8 10h8"/></svg>
           </button>
@@ -64,6 +64,7 @@
                 <button id="open-session" class="story-action" type="button" disabled>Open Codex session</button>
               </div>
               <button id="regenerate-summary" class="story-action" type="button" aria-description="Starts a new Codex session" disabled>Regenerate summary</button>
+              <p id="summary-generated" class="summary-generated muted" hidden>Summary generated <time id="summary-generated-at"></time></p>
               <button id="mark-read-state" class="story-action" type="button" disabled>Mark as unread</button>
               <div class="story-action-links">
                 <a id="original" class="story-action" target="_blank" rel="noopener noreferrer">Original article</a>

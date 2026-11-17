@@ -18,7 +18,7 @@ const narrow = window.matchMedia('(max-width: 640px)');
 const timelineFeed = el('timeline-feed');
 const timelineEditions = new Map();
 const editionDate = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
-const summaryDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'Asia/Shanghai' });
+const summaryDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'Asia/Shanghai' });
 const summaryTime = new Intl.DateTimeFormat('en-US', { timeStyle: 'short', hourCycle: 'h23', timeZone: 'Asia/Shanghai' });
 const messages = el('messages');
 const storyToolbar = el('story-toolbar');
@@ -26,6 +26,8 @@ const storyTitle = el('story-title');
 const storyControls = el('story-controls');
 const storyActions = el('story-actions');
 const storyActionsToggle = el('toggle-story-actions');
+const summaryGenerated = el('summary-generated');
+const summaryGeneratedAt = el('summary-generated-at');
 const sessionAction = el('session-action');
 const sessionButton = el('open-session');
 const regenerateButton = el('regenerate-summary');
@@ -451,6 +453,12 @@ function closeStoryActionsPopup(restoreFocus = false) {
   if (restoreFocus) storyActionsToggle.focus({ preventScroll: true });
 }
 
+function renderStoryTitleTooltip() {
+  const truncated = storyTitle.scrollWidth > storyTitle.clientWidth;
+  storyTitle.tabIndex = truncated ? 0 : -1;
+  setTooltip(storyTitle, truncated ? storyTitle.textContent : '');
+}
+
 function showStory(current) {
   storyActionsPopupOpen = false;
   clearTimeout(pollTimer);
@@ -465,7 +473,9 @@ function showStory(current) {
   el('workspace').toggleAttribute('data-detail-open', views[mode].detailOpen && Boolean(current));
   el('welcome').hidden = Boolean(current);
   detail.hidden = !current;
+  setText(storyTitle, current?.story.title ?? '');
   renderStoryActions();
+  renderStoryTitleTooltip();
   if (!current) {
     renderSummaryTime();
     return;
@@ -473,7 +483,6 @@ function showStory(current) {
 
   current.messageNodes = undefined;
   const { story } = current;
-  setText(storyTitle, story.title);
   text('read-status', '');
   el('original').href = story.url;
   el('original').hidden = story.url === story.discussionUrl;
@@ -592,12 +601,10 @@ function renderSummaryTime(current) {
   const { id, completedAt } = current?.turns.findLast((turn) => turn.kind === 'summary') ?? {};
   const hasTimestamp = Number.isFinite(completedAt) &&
     [...current.parts.values()].some((part) => part.runId === id && part.text.trim());
-  const timestamp = hasTimestamp
-    ? `Summary generated ${summaryDate.format(completedAt)} at ${summaryTime.format(completedAt)} (UTC+8)`
-    : '';
-  setTooltip(storyTitle, timestamp);
-  if (timestamp) storyTitle.setAttribute('aria-description', timestamp);
-  else storyTitle.removeAttribute('aria-description');
+  summaryGenerated.hidden = !hasTimestamp;
+  if (!hasTimestamp) return;
+  summaryGeneratedAt.dateTime = new Date(completedAt).toISOString();
+  setText(summaryGeneratedAt, `${summaryDate.format(completedAt)}, ${summaryTime.format(completedAt)}`);
 }
 
 function renderConversation(current) {
@@ -892,6 +899,7 @@ new ResizeObserver(() => {
     storyActionsToggle.focus({ preventScroll: true });
   }
 }).observe(detail);
+new ResizeObserver(renderStoryTitleTooltip).observe(storyTitle);
 el('retry-connection').addEventListener('click', () => {
   if (!view || view.pending) return;
   if (view.opened) updateConversation(view, 'get_hn_conversation', { refresh: true });
