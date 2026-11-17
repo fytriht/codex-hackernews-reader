@@ -13,7 +13,7 @@
         <div class="brand"><span class="brand-icon" aria-hidden="true"><!-- reader icon --></span><h1>Hacker News Reader</h1></div>
         <nav class="feed-switch" aria-label="Story feeds">
           <button id="show-archive" type="button" aria-controls="archive-feed" aria-pressed="true">Archive</button>
-          <button id="show-today" type="button" aria-controls="today-feed" aria-pressed="false">Today <span class="live-label">Live</span></button>
+          <button id="show-today" type="button" aria-controls="today-feed" aria-pressed="false">Today</button>
         </nav>
       </div>
       <p id="cloud-sync-status" class="muted" role="status" hidden></p>
@@ -35,7 +35,8 @@
           <section id="archive-feed" aria-label="Archive">
             <div id="archive-issues"></div>
           </section>
-          <section id="today-feed" aria-label="Today · Live" hidden>
+          <section id="today-feed" aria-label="Today" hidden>
+            <p id="today-live-note" class="live-note muted" hidden><span class="live-label">Live</span><span>Updates every minute</span></p>
             <div id="today-issue" class="today-issue"></div>
           </section>
           <div id="unread-empty" class="unread-empty" hidden>

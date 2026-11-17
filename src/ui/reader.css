@@ -43,8 +43,6 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
 .feed-switch button { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; padding: 3px 10px; border-color: transparent; border-radius: 7px; background: transparent; font-size: 13px; font-weight: var(--weight-regular); white-space: nowrap; }
 :is(.feed-switch, .reading-toolbar) button:not(:disabled):hover { background: var(--selected); }
 .feed-switch button[aria-pressed="true"] { background: var(--background); border-color: var(--line); box-shadow: 0 1px 2px #0000000c; font-weight: var(--weight-semibold); }
-.live-label { display: inline-flex; align-items: center; gap: 4px; color: var(--live-text); font-size: 11px; font-weight: var(--weight-medium); }
-.live-label::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 .muted { color: var(--muted); font-size: 12px; }
 #cloud-sync-status { margin-top: 6px; }
 .status-dot { visibility: hidden; flex: none; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
@@ -75,7 +73,7 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
   --edition-after: calc((var(--edition-count) - var(--edition-index) - 1) * var(--edition-height));
 }
 .edition-heading { position: sticky; inset-block: var(--edition-before) var(--edition-after); z-index: 1; margin: 0; font: inherit; }
-.edition :is(.edition-range, .issue-state, .issue-state button, .story) { scroll-margin-block: calc(var(--edition-before) + var(--edition-height)) var(--edition-after); }
+.edition :is(.edition-body, .issue-state, .issue-state button, .story) { scroll-margin-block: calc(var(--edition-before) + var(--edition-height)) var(--edition-after); }
 .edition-toggle { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; min-height: 0; height: var(--edition-height); padding: 0 16px; border: 0; border-radius: 0; background: var(--list-background); text-align: left; }
 .edition-toggle:not(:disabled):hover { background: var(--hover); }
 .edition-toggle:focus-visible { outline-offset: -2px; }
@@ -87,14 +85,14 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
 .edition-status { display: flex; align-items: center; color: var(--muted); font-size: 11px; white-space: nowrap; }
 .edition-toggle[aria-expanded="true"] .edition-status .status-dot,
 .edition-status .status-dot:not(.unread-dot) { display: none; }
-.edition-range { padding: 8px 16px 3px; font-size: 11px; font-variant-numeric: tabular-nums; }
-.today-issue .edition-range { padding-top: 12px; }
+.live-note { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; padding: 12px 19px 3px; font-size: 11px; }
+.live-label { display: inline-flex; align-items: center; gap: 4px; color: var(--live-text); font-weight: var(--weight-medium); }
+.live-label::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 .stories { display: grid; gap: 1px; margin: 0; padding: 4px 8px 9px; list-style: none; }
-.story { display: grid; grid-template-columns: 2ch minmax(0, 1fr) auto; align-items: start; gap: 9px; width: 100%; padding: 8px 10px; border-color: transparent; border-radius: 9px; background: transparent; font-size: 13px; text-align: left; }
+.story { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 9px; width: 100%; padding: 8px 10px; border-color: transparent; border-radius: 9px; background: transparent; font-size: 13px; text-align: left; }
 .story:not(:disabled):hover { background: var(--hover); }
 .story[aria-pressed="true"], .story[aria-pressed="true"]:hover { background: var(--selected); }
 .story:focus-visible { outline-offset: -2px; }
-.rank { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .row-content { min-width: 0; display: grid; gap: 2px; }
 .row-title { font-weight: var(--weight-medium); line-height: 1.4; overflow-wrap: anywhere; }
 .row-meta { color: var(--muted); font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; }
@@ -275,5 +273,5 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
 }
 @container (height < calc(7 * 26px)) {
   .edition-heading { position: static; }
-  .edition :is(.edition-range, .issue-state, .issue-state button, .story) { scroll-margin-block: 0; }
+  .edition :is(.edition-body, .issue-state, .issue-state button, .story) { scroll-margin-block: 0; }
 }

@@ -4,7 +4,7 @@ import DOMPurify from 'dompurify';
 import MarkdownIt from 'markdown-it';
 import remend from 'remend';
 import { createSmoothStream, createSourceSync } from 'smooth-stream-text';
-import { displayDate, displayRange, moveDate, recentDates, utcDate } from '../dates.mjs';
+import { displayDate, moveDate, recentDates, utcDate } from '../dates.mjs';
 import { maxQueryIds } from '../read-sync-protocol.mjs';
 
 const app = createApp();
@@ -197,13 +197,12 @@ function renderStories(storyList, issue, date) {
       button.dataset.storyId = story.id;
       const info = node('span', 'row-content');
       info.append(node('span', 'row-title'), node('span', 'row-meta'));
-      button.append(node('span', 'rank'), info, statusDot());
+      button.append(info, statusDot());
       button.addEventListener('click', () => openStory(row.story, date));
       row.append(button);
     }
     rows.delete(story.id);
     row.story = story;
-    row.querySelector('.rank').textContent = story.rank;
     row.querySelector('.row-title').textContent = story.title;
     row.querySelector('.row-meta').textContent = `${story.site} · ${commentCount(story.comments)}`;
     if (storyList.children[index] !== row) storyList.insertBefore(row, storyList.children[index] ?? null);
@@ -212,7 +211,6 @@ function renderStories(storyList, issue, date) {
 }
 
 function issueBody(container, date) {
-  const range = node('p', 'edition-range muted');
   const status = node('div', 'issue-state');
   const message = node('p', '');
   message.setAttribute('role', 'status');
@@ -228,15 +226,13 @@ function issueBody(container, date) {
   });
   const stories = node('ol', 'stories');
   status.append(message, action);
-  container.append(range, status, stories);
-  return { range, status, message, action, stories, date };
+  container.append(status, stories);
+  return { status, message, action, stories, date };
 }
 
 function renderIssueBody(body, issue, error, fallback) {
   const displayed = fallback ? undefined : issue;
   const hasStories = Boolean(displayed?.stories.length);
-  body.range.hidden = !displayed;
-  if (displayed) setText(body.range, displayRange(displayed.date) + (body.date ? '' : ' · Updates every minute'));
   body.status.hidden = !error && hasStories;
   const message = fallback ? 'The live issue is not available yet.'
     : issue ? 'No stories for this issue.' : 'Loading the Hacker News issue…';
@@ -258,7 +254,7 @@ function addArchiveEdition(date) {
   const status = node('span', '');
   const indicator = node('span', 'edition-status');
   const chevron = node('span', 'edition-chevron');
-  const container = node('div', '');
+  const container = node('div', 'edition-body');
   toggle.type = 'button';
   container.id = `edition-${date}`;
   toggle.setAttribute('aria-controls', container.id);
@@ -272,7 +268,7 @@ function addArchiveEdition(date) {
   toggle.addEventListener('click', () => {
     // A stacked heading has moved away from the start of its open issue.
     if (!container.hidden && Math.abs(heading.getBoundingClientRect().bottom - container.getBoundingClientRect().top) > 0.5) {
-      scrollToEdition(edition.body);
+      scrollToEdition(edition);
       return;
     }
     edition[unreadOnly ? 'unreadManual' : 'manual'] = container.hidden;
@@ -320,17 +316,18 @@ function renderArchive() {
   return visibleCount === 0;
 }
 
-function scrollToEdition(body) {
-  (body.range.hidden ? body.status : body.range).scrollIntoView({ block: 'start' });
+function scrollToEdition({ container }) {
+  container.scrollIntoView({ block: 'start' });
 }
 
-function revealEdition({ body }) {
+function revealEdition(edition) {
+  const { body } = edition;
   const first = body.stories.querySelector('li:not([hidden]) .story') ?? body.status;
   const { top, bottom } = first.getBoundingClientRect();
   const { top: listTop, bottom: listBottom } = listPane.getBoundingClientRect();
   const { scrollMarginBlockStart, scrollMarginBlockEnd } = getComputedStyle(first);
   if (top >= listTop + parseFloat(scrollMarginBlockStart) && bottom <= listBottom - parseFloat(scrollMarginBlockEnd)) return;
-  scrollToEdition(body);
+  scrollToEdition(edition);
 }
 
 const todayBody = issueBody(el('today-issue'));
@@ -340,6 +337,7 @@ function renderFeeds() {
   const issue = issues.get(key);
   const error = issueErrors.has(key);
   renderIssueBody(todayBody, issue, error, issue && issue.requestedDate !== issue.date ? issue.date : undefined);
+  el('today-live-note').hidden = !todayBody.displayed;
   const todayEmpty = unreadOnly && !error && todayBody.displayed?.stories.length > 0 &&
     !todayBody.displayed.stories.some(({ id }) => matchesUnreadFilter(id, 'today'));
   const empty = feed === 'archive' ? archiveEmpty : todayEmpty;
