@@ -45,9 +45,9 @@ button {
   background: var(--surface);
   color: inherit;
   font: inherit;
-  cursor: pointer;
+  cursor: default;
 }
-button:disabled { opacity: .5; cursor: default; }
+button:disabled { opacity: .5; }
 button:not(:disabled):hover { background: var(--hover); }
 #save { background: var(--text); color: var(--surface); font-weight: 500; }
 #save:not(:disabled):hover { opacity: .85; }

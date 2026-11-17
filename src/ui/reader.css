@@ -25,11 +25,11 @@ body, h2, h3, p { margin: 0; }
 :root, body { overflow: hidden; }
 [hidden] { display: none !important; }
 button { color: inherit; font: inherit; }
-button { min-height: 32px; padding: 4px 11px; border: 1px solid var(--control-line); border-radius: 8px; background: var(--surface); cursor: pointer; }
-button:disabled { cursor: default; opacity: .45; }
+button { min-height: 32px; padding: 4px 11px; border: 1px solid var(--control-line); border-radius: 8px; background: var(--surface); cursor: default; }
+button:disabled { opacity: .45; }
 button:not(:disabled):hover { background: var(--hover); }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-a { color: var(--link); text-underline-offset: 3px; }
+a { color: var(--link); text-underline-offset: 3px; cursor: default; }
 .reader { --sidebar-width: clamp(266px, 24%, 356px); --reading-font-size: 14px; height: 100dvh; display: flex; flex-direction: column; }
 .reader-header { --toolbar-gutter: 20px; --toolbar-action-size: 30px; position: relative; z-index: 2; flex: none; padding-block: 10px; border-bottom: 1px solid var(--line); background: var(--list-background); }
 .header-line { display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); align-items: center; }
