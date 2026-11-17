@@ -35,7 +35,7 @@ const readButton = el('mark-read-state');
 const viewButtons = { all: el('show-all'), unread: el('show-unread'), today: el('show-today') };
 const bulkReadDescriptions = {
   all: 'Applies to all loaded archive stories.',
-  unread: 'Applies to all loaded unread stories.',
+  unread: 'Applies to all loaded unread archive stories.',
   today: 'Applies to all of today’s stories.',
 };
 const bulkReadButton = el('mark-all-read');
@@ -137,14 +137,13 @@ function liveKey(day = today) {
   return `live:${day}`;
 }
 
-function storyDates(source) {
-  if (source === 'today') return [null];
-  const archive = recentDates(today).slice(1);
-  return source === 'unread' ? [null, ...archive] : archive;
+function archiveDates() {
+  return recentDates(today).slice(1);
 }
 
 function unreadStoryIds(source) {
-  const stories = storyDates(source).flatMap((date) => {
+  const dates = source === 'today' ? [null] : archiveDates();
+  const stories = dates.flatMap((date) => {
     const issue = issues.get(date ?? liveKey());
     return issue?.date === (date ?? today) ? issue.stories : [];
   });
@@ -201,7 +200,7 @@ function loadDate(date) {
 }
 
 function prefetchDates({ refreshCached = false } = {}) {
-  const queue = recentDates(today).slice(1).filter((date) => refreshCached || !issues.has(date));
+  const queue = archiveDates().filter((date) => refreshCached || !issues.has(date));
   async function fetchNext() {
     while (queue.length) await loadDate(queue.shift());
   }
@@ -272,19 +271,19 @@ function renderIssueBody(body, issue, error, fallback) {
 function addTimelineEdition(date) {
   const section = node('section', 'edition');
   const heading = node('h2', 'edition-heading');
-  const label = node('time', 'edition-date', date ? editionDate.format(new Date(date)) : 'Today');
-  label.dateTime = date ?? today;
+  const label = node('time', 'edition-date', editionDate.format(new Date(date)));
+  label.dateTime = date;
   heading.tabIndex = -1;
   heading.append(label);
   section.append(heading);
-  const edition = { section, heading, label, body: issueBody(section, date) };
+  const edition = { section, heading, body: issueBody(section, date) };
   timelineEditions.set(date, edition);
   return edition;
 }
 
-function renderTimeline(fallback) {
+function renderTimeline() {
   const unreadOnly = mode === 'unread';
-  const dates = storyDates(unreadOnly ? 'unread' : 'all');
+  const dates = archiveDates();
   for (const [date, edition] of timelineEditions) {
     if (dates.includes(date)) continue;
     edition.section.remove();
@@ -292,19 +291,16 @@ function renderTimeline(fallback) {
   }
   let hasGroups = false;
   for (const [index, date] of dates.entries()) {
-    const key = date ?? liveKey();
-    const issue = issues.get(key);
-    const error = issueErrors.has(key);
-    const liveFallback = date === null ? fallback : undefined;
+    const issue = issues.get(date);
+    const error = issueErrors.has(date);
     const matches = issue?.stories.some(({ id }) => matchesUnreadFilter(id));
     const edition = timelineEditions.get(date) ?? addTimelineEdition(date);
     if (timelineFeed.children[index] !== edition.section) {
       timelineFeed.insertBefore(edition.section, timelineFeed.children[index] ?? null);
     }
-    if (date === null) edition.label.dateTime = today;
-    edition.section.hidden = unreadOnly && !error && (Boolean(liveFallback) || matches === false);
+    edition.section.hidden = unreadOnly && !error && matches === false;
     if (!edition.section.hidden) hasGroups = true;
-    renderIssueBody(edition.body, issue, error, liveFallback);
+    renderIssueBody(edition.body, issue, error);
   }
   return hasGroups;
 }
@@ -315,7 +311,7 @@ function renderFeeds() {
   const issue = issues.get(key);
   const error = issueErrors.has(key);
   const fallback = issue && issue.requestedDate !== issue.date ? issue.date : undefined;
-  const hasGroups = renderTimeline(fallback);
+  const hasGroups = renderTimeline();
   renderIssueBody(todayBody, issue, error, fallback);
   el('today-live-note').hidden = !todayBody.displayed;
   timelineFeed.hidden = mode === 'today' || !hasGroups;
@@ -960,7 +956,7 @@ async function syncReadState() {
   if (document.hidden) return;
   readSyncRunning = true;
   const ids = new Set(Object.values(views).map(({ current }) => current?.story.id).filter(Boolean));
-  for (const key of [liveKey(), ...recentDates(today).slice(1)]) {
+  for (const key of [liveKey(), ...archiveDates()]) {
     for (const { id } of issues.get(key)?.stories ?? []) ids.add(id);
   }
   const revision = ++readRevision;

@@ -6,7 +6,7 @@ Catch up on the daily Hacker News top 10 in Codex Desktop. This unofficial plugi
 
 ## Read Hacker News in Codex
 
-- **Catch up on the top 10.** Open **All** for the last seven daily editions, **Today** for the live list, or **Unread** for unread stories from both.
+- **Catch up on the top 10.** Open **All** for the last seven daily editions, **Today** for the live list, or **Unread** for unread stories from the archive.
 - **Get the gist.** Select a story to see a summary of the article and its Hacker News discussion as it’s generated. Open the original article or discussion from the story menu.
 - **Ask follow-up questions.** Reader archives a summary's Codex chat after generation. On macOS, choose **Open Codex session** from the story menu to restore the chat and continue it in Codex.
 

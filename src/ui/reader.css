@@ -117,8 +117,8 @@ a { color: var(--link); text-underline-offset: 3px; cursor: default; }
 .edition .story { padding-block: 6px; }
 .welcome { display: grid; min-width: 0; place-items: center; padding: 24px; text-align: center; }
 .welcome-inner { max-width: 30ch; }
-.welcome-icon { display: inline-grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 12px; color: var(--muted); background: var(--surface); }
-.welcome-icon svg { width: 23px; height: 23px; }
+.welcome-icon { display: inline-grid; width: 44px; height: 44px; overflow: hidden; border-radius: 12px; }
+.welcome-icon svg { width: 100%; height: 100%; }
 .welcome h2 { margin-top: 14px; font-size: 18px; font-weight: var(--weight-medium); letter-spacing: -.02em; }
 .welcome p { margin-top: 5px; color: var(--muted); }
 .detail {
