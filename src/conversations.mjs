@@ -50,11 +50,18 @@ export class ReaderConversations {
   }
 
   async openSession(id, launch = openCodexSession) {
-    const story = this.store.story(id);
-    if (this.store.latestRun(id)?.status === 'running') {
+    const { thread_id: threadId } = this.store.story(id);
+    const latest = this.store.latestRun(id);
+    if (latest?.status === 'running') {
       throw new Error('Wait for Codex to finish this reply before opening the session.');
     }
-    await launch(story.thread_id);
+    if (threadId) {
+      await this.codex.unarchive(threadId);
+      if (this.store.latestRun(id)?.id !== latest?.id) {
+        throw new Error('This session has changed. Try opening it again.');
+      }
+    }
+    await launch(threadId);
   }
 
   read(id, cursor) {
@@ -141,6 +148,7 @@ export class ReaderConversations {
       if (turn && ['completed', 'interrupted', 'failed'].includes(turn.status)) {
         this.store.bindTurn(run, turn.id);
         this.restoreItems(run.id, turn.items);
+        await this.archiveSummary(run, threadId);
         // The history snapshot does not tell us when the recovered turn finished.
         this.store.finish(run, turn.status, turn.error?.message ?? null, null);
         return;
@@ -152,22 +160,34 @@ export class ReaderConversations {
   async generate(run) {
     const writer = this.createWriter();
     this.writers.add(writer);
+    let threadId;
     let turn;
     let finishedAt;
     try {
-      turn = await this.generateTurn(run, writer);
+      const story = this.store.story(run.story_id);
+      const model = run.kind === 'summary' ? this.store.summaryModel() : defaultSummaryModel;
+      const options = await writer.modelOptions(model);
+      threadId = await this.prepareThread(run, story, writer, options);
+      turn = await this.generateTurn(run, writer, threadId, options);
       finishedAt = Date.now();
     } finally {
       await writer.release();
       this.writers.delete(writer);
+      if (threadId) await this.archiveSummary(run, threadId);
     }
     this.store.finish(run, turn.status, turn.error?.message ?? null, finishedAt);
   }
 
-  async generateTurn(run, writer) {
-    const story = this.store.story(run.story_id);
-    const model = run.kind === 'summary' ? this.store.summaryModel() : defaultSummaryModel;
-    const options = await writer.modelOptions(model);
+  async archiveSummary(run, threadId) {
+    if (run.kind !== 'summary' || !this.store.owns(run)) return;
+    try {
+      await this.codex.archive(threadId);
+    } catch (error) {
+      console.error(`[hn-reader] Could not archive Codex session ${threadId}: ${error.message}`);
+    }
+  }
+
+  async prepareThread(run, story, writer, options) {
     let threadId = story.thread_id;
     if (!threadId) {
       threadId = await writer.newThread(story.title, options);
@@ -185,7 +205,11 @@ export class ReaderConversations {
         throw new Error(message);
       }
     }
+    return threadId;
+  }
 
+  async generateTurn(run, writer, threadId, options) {
+    const { model } = options;
     const commentary = new Set();
     let rerouted = false;
     const modelError = `Codex could not use ${model}. Choose another summary model in the plugin’s Settings and try again.`;

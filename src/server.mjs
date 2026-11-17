@@ -143,7 +143,7 @@ appTool('sync_hn_read_state', 'Sync story read status', { storyIds: z.array(stor
 appTool('open_hn_session', 'Open Codex session', { storyId }, async ({ storyId }) => {
   await conversations.openSession(storyId);
   return {};
-}, { readOnlyHint: true, openWorldHint: false });
+}, { readOnlyHint: false, destructiveHint: false, openWorldHint: false });
 appTool('retry_hn_turn', 'Retry in the same session', { storyId, requestId, failedId: requestId },
   ({ storyId, requestId, failedId }) => conversations.retry(storyId, failedId, requestId), generate);
 appTool('regenerate_hn_summary', 'Regenerate summary in a new session', { storyId, requestId, previousId: requestId },

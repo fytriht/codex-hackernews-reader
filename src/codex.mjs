@@ -171,8 +171,25 @@ export class CodexClient {
   async resume(threadId, options) {
     await this.connect();
     if (this.loaded.has(threadId)) return;
+    await this.unarchive(threadId);
     await this.request('thread/resume', { threadId, excludeTurns: true, ...threadModel(options), ...threadPermissions });
     this.loaded.add(threadId);
+  }
+
+  async archive(threadId) {
+    await this.connect();
+    await this.request('thread/archive', { threadId });
+  }
+
+  async unarchive(threadId) {
+    await this.connect();
+    try {
+      await this.request('thread/unarchive', { threadId });
+    } catch (error) {
+      // The server takes a writer lock before looking for an archived rollout.
+      if (error.message !== `no archived rollout found for thread id ${threadId}` &&
+          error.message !== `thread ${threadId} already has an active writer`) throw error;
+    }
   }
 
   async history(threadId) {

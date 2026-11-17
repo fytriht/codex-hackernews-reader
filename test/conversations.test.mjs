@@ -92,6 +92,7 @@ test('opening a story twice starts one summary, which streams deltas and reconci
       return 'thread-42';
     },
     release: async () => {},
+    archive: async () => {},
     async run(id, run, { model }, onEvent) {
       started.push([id, run.kind, model]);
       onEvent('turn/started', { turn: { id: `turn-${run.kind}` } });
@@ -145,6 +146,7 @@ test('an expired run restores a completed turn instead of generating another one
       { id: 'reasoning', type: 'reasoning', summary: ['核对来源'], content: ['raw reasoning'] },
       { id: 'answer', type: 'agentMessage', text: '已完成' },
     ] }],
+    archive: async () => {},
   });
   reader.read(story.id, 0);
   await reader.tasks.get(story.id);
@@ -202,6 +204,7 @@ test('a summary retry uses the latest model in the same session and discards rer
   client.request = async (method, params) => {
     if (method === 'model/list') return { data: [{ model: 'gpt-6.1-sol', defaultReasoningEffort: 'low' }] };
     calls.push([method, params]);
+    if (method === 'thread/unarchive' || method === 'thread/archive') assert.equal(params.threadId, 'thread-42');
     if (method === 'turn/start') {
       const turn = { id: 'turn-42' };
       const event = (method, params) => client.receive({ method, params: { threadId: 'thread-42', turnId: turn.id, ...params } });
@@ -221,9 +224,13 @@ test('a summary retry uses the latest model in the same session and discards rer
   await reader.tasks.get(story.id);
   const result = reader.read(story.id);
   assert.equal(result.threadId, 'thread-42');
-  assert.deepEqual(calls.map(([method]) => method), ['thread/resume', 'turn/start', 'turn/interrupt']);
-  const [, resume] = calls[0];
-  const [, turn] = calls[1];
+  assert.deepEqual(calls.map(([method]) => method), [
+    'thread/unarchive', 'thread/resume', 'turn/start', 'turn/interrupt', 'thread/archive',
+  ]);
+  const [, resume] = calls[1];
+  const [, turn] = calls[2];
+  assert.equal(resume.threadId, 'thread-42');
+  assert.equal(turn.threadId, 'thread-42');
   assert.equal(resume.model, 'gpt-6.1-sol');
   assert.equal(resume.serviceTier, null);
   assert.equal(resume.config.model_reasoning_effort, 'low');
@@ -250,7 +257,12 @@ test('regenerating resends the original prompt in a new session and hides the pr
   const history = Promise.withResolvers();
   const answer = Promise.withResolvers();
   const sent = [];
-  const reader = new ReaderConversations(store, { history: () => history.promise }, () => ({
+  const expectedArchiveError = t.mock.method(console, 'error', () => {});
+  const reader = new ReaderConversations(store, {
+    history: () => history.promise,
+    archive: async () => { throw new Error('Codex disconnected during archive'); },
+    unarchive: async () => {},
+  }, () => ({
     modelOptions: async (model) => ({ model }),
     newThread: async (_title, { model }) => {
       assert.equal(model, 'gpt-6-luna');
@@ -283,21 +295,35 @@ test('regenerating resends the original prompt in a new session and hides the pr
   assert.deepEqual(sent, [['new-thread', previous.prompt, 'gpt-6-luna']]);
   assert.deepEqual(result.events.map(({ text }) => text), ['新摘要']);
   assert.equal(result.turns[0].status, 'completed');
+  assert.match(expectedArchiveError.mock.calls[0].arguments[0], /Codex disconnected during archive/);
   assert.equal(result.error, null);
   assert.equal(store.story(story.id).read_at, null);
   assert.throws(() => reader.regenerate(story.id, previous.id, 'stale'), /summary has changed/);
   await reader.openSession(story.id, async (threadId) => assert.equal(threadId, 'new-thread'));
 });
 
-test('the original Desktop session opens only after the writer releases it', async (t) => {
+test('the summary archives after releasing its writer and Desktop opens the restored original session', async (t) => {
   const store = setup(t);
   const finishedAt = Date.parse('2026-11-12T06:32:00Z');
   let now = finishedAt - 1_000;
   t.mock.method(Date, 'now', () => now);
   const writerStopped = Promise.withResolvers();
   const releasing = Promise.withResolvers();
+  const archiving = Promise.withResolvers();
+  const archived = Promise.withResolvers();
+  const calls = [];
   t.after(() => writerStopped.resolve());
-  const reader = new ReaderConversations(store, {}, () => ({
+  t.after(() => archived.resolve());
+  const reader = new ReaderConversations(store, {
+    async archive(threadId) {
+      calls.push(['archive', threadId]);
+      archiving.resolve();
+      await archived.promise;
+    },
+    async unarchive(threadId) {
+      calls.push(['unarchive', threadId]);
+    },
+  }, () => ({
     modelOptions: async (model) => ({ model }),
     newThread: async () => requestId,
     run: async () => {
@@ -311,14 +337,19 @@ test('the original Desktop session opens only after the writer releases it', asy
   }));
   reader.open(story.id);
   await releasing.promise;
-  const launch = async (threadId) => assert.equal(threadId, requestId);
+  const launch = async (threadId) => calls.push(['launch', threadId]);
   await assert.rejects(reader.openSession(story.id, launch), /Wait for Codex to finish/);
+  assert.deepEqual(calls, []);
   assert.equal(reader.read(story.id).turns[0].completedAt, null);
   now += 3_000;
   writerStopped.resolve();
+  await archiving.promise;
+  await assert.rejects(reader.openSession(story.id, launch), /Wait for Codex to finish/);
+  archived.resolve();
   await reader.tasks.get(story.id);
   assert.equal(reader.read(story.id).turns[0].completedAt, finishedAt);
   await reader.openSession(story.id, launch);
+  assert.deepEqual(calls, [['archive', requestId], ['unarchive', requestId], ['launch', requestId]]);
 });
 
 test('the model catalog reads all pages and chooses compatible speed and reasoning', async () => {
