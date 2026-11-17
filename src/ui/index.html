@@ -58,13 +58,17 @@
           <div id="story-controls" class="story-controls">
             <button id="back-to-stories" class="back-to-stories" type="button"><span aria-hidden="true">←</span> Back to stories</button>
             <aside id="story-actions" class="story-actions" aria-label="Story actions" hidden>
-              <div id="session-action" data-tooltip="">
-                <button id="open-session" class="story-action" type="button" disabled>Open Codex session</button>
+              <div class="story-action-group">
+                <div id="session-action" data-tooltip="">
+                  <button id="open-session" class="story-action" type="button" disabled>Open Codex session</button>
+                </div>
+                <button id="mark-read-state" class="story-action" type="button" disabled>Mark as unread</button>
               </div>
-              <button id="regenerate-summary" class="story-action" type="button" aria-description="Starts a new Codex session" disabled>Regenerate summary</button>
-              <p id="summary-generated" class="summary-generated muted" hidden>Summary generated <time id="summary-generated-at"></time></p>
-              <button id="mark-read-state" class="story-action" type="button" disabled>Mark as unread</button>
-              <div class="story-action-links">
+              <div class="story-action-group">
+                <button id="regenerate-summary" class="story-action" type="button" aria-description="Starts a new Codex session" disabled>Regenerate summary</button>
+                <p id="summary-generated" class="summary-generated muted" hidden>Summary generated <time id="summary-generated-at"></time></p>
+              </div>
+              <div class="story-action-group">
                 <a id="original" class="story-action" target="_blank" rel="noopener noreferrer">Original article</a>
                 <a id="discussion" class="story-action" target="_blank" rel="noopener noreferrer">Hacker News discussion</a>
               </div>
