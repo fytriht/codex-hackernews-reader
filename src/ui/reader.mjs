@@ -37,6 +37,14 @@ const bulkReadTitles = {
 };
 const bulkReadButton = el('mark-all-read');
 const undoReadButton = el('undo-mark-all-read');
+const storyActionsPreference = 'hn-reader.story-actions-enabled';
+let storyActionsEnabled = true;
+let storyActionsPopupOpen = false;
+try {
+  storyActionsEnabled = localStorage.getItem(storyActionsPreference) !== 'false';
+} catch {
+  // The reader still works when the host blocks local storage.
+}
 const issues = new Map();
 const issueErrors = new Set();
 const issueRequests = new Map();
@@ -459,14 +467,39 @@ async function changeReadBatch(ids, read, source) {
   }
 }
 
-function closeStoryActions(restoreFocus = false) {
-  if (storyActionsToggle.getAttribute('aria-expanded') !== 'true') return;
-  storyActionsToggle.setAttribute('aria-expanded', 'false');
+function setStoryActionsEnabled(enabled) {
+  storyActionsEnabled = enabled;
+  try {
+    localStorage.setItem(storyActionsPreference, String(enabled));
+  } catch {
+    // Keep the preference for the current page.
+  }
+}
+
+function canDockStoryActions() {
+  return getComputedStyle(storyControls).getPropertyValue('--story-actions-docked').trim() === '1';
+}
+
+function renderStoryActions() {
+  const available = Boolean(view && (!narrow.matches || views[mode].detailOpen));
+  const docked = available && canDockStoryActions();
+  if (!available || docked) storyActionsPopupOpen = false;
+  const open = available && (docked ? storyActionsEnabled : storyActionsPopupOpen);
+  storyActions.hidden = !open;
+  storyActionsToggle.hidden = !available;
+  storyActionsToggle.setAttribute('aria-expanded', String(open));
+  storyActionsToggle.title = open ? 'Hide story actions' : 'Show story actions';
+}
+
+function closeStoryActionsPopup(restoreFocus = false) {
+  if (!storyActionsPopupOpen) return;
+  storyActionsPopupOpen = false;
+  renderStoryActions();
   if (restoreFocus) storyActionsToggle.focus({ preventScroll: true });
 }
 
 function showStory(current) {
-  closeStoryActions();
+  storyActionsPopupOpen = false;
   clearTimeout(pollTimer);
   if (view) {
     for (const { parts } of view.rendered.values()) {
@@ -479,6 +512,7 @@ function showStory(current) {
   el('workspace').toggleAttribute('data-detail-open', views[mode].detailOpen && Boolean(current));
   el('welcome').hidden = Boolean(current);
   detail.hidden = !current;
+  renderStoryActions();
   if (!current) return;
 
   current.messageNodes = undefined;
@@ -832,6 +866,7 @@ function openStory(story, date) {
   if (view?.story.id === story.id) {
     view.date = date;
     el('workspace').setAttribute('data-detail-open', '');
+    renderStoryActions();
     renderFeeds();
     if (narrow.matches) {
       detail.scrollTop = view.scrollTop ?? 0;
@@ -862,11 +897,11 @@ undoReadButton.addEventListener('click', () => {
 });
 el('back-to-stories').addEventListener('click', () => {
   if (!view) return;
-  closeStoryActions();
   view.scrollTop = detail.scrollTop;
   const state = views[mode];
   state.detailOpen = false;
   el('workspace').removeAttribute('data-detail-open');
+  renderStoryActions();
   listPane.scrollTop = state.scrollTop;
   const edition = timelineEditions.get(view.date);
   const body = mode === 'today' ? todayBody : edition?.body;
@@ -876,29 +911,38 @@ el('back-to-stories').addEventListener('click', () => {
   target.focus({ preventScroll: true });
 });
 storyActionsToggle.addEventListener('click', () => {
-  if (storyActionsToggle.getAttribute('aria-expanded') === 'true') closeStoryActions(true);
-  else {
-    storyActionsToggle.setAttribute('aria-expanded', 'true');
-    storyActionsToggle.focus({ preventScroll: true });
+  if (canDockStoryActions()) {
+    setStoryActionsEnabled(!storyActionsEnabled);
+    renderStoryActions();
+  } else if (storyActionsPopupOpen) {
+    closeStoryActionsPopup(true);
+  } else {
+    if (!storyActionsEnabled) setStoryActionsEnabled(true);
+    storyActionsPopupOpen = true;
+    renderStoryActions();
+    storyActions.querySelector('button:not(:disabled), a[href]:not([hidden])')?.focus({ preventScroll: true });
   }
 });
 storyActions.addEventListener('click', (event) => {
-  if (event.target.closest('.story-action:not(:disabled)')) closeStoryActions(true);
+  if (event.target.closest('.story-action:not(:disabled)')) closeStoryActionsPopup(true);
 }, { capture: true });
-storyControls.addEventListener('focusout', (event) => {
-  if (event.relatedTarget && !storyControls.contains(event.relatedTarget)) closeStoryActions();
-});
-storyControls.addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape' || event.isComposing || storyActionsToggle.getAttribute('aria-expanded') !== 'true') return;
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || event.isComposing || !storyActionsPopupOpen) return;
   event.preventDefault();
   event.stopPropagation();
-  closeStoryActions(true);
+  closeStoryActionsPopup(true);
 });
-document.addEventListener('pointerdown', (event) => {
-  if (!storyControls.contains(event.target)) closeStoryActions();
-});
+for (const type of ['pointerdown', 'focusin']) {
+  document.addEventListener(type, (event) => {
+    if (!storyActionsToggle.contains(event.target) && !storyActions.contains(event.target)) closeStoryActionsPopup();
+  });
+}
 new ResizeObserver(() => {
-  if (!storyActionsToggle.getClientRects().length) closeStoryActions();
+  const focusInActions = storyActions.contains(document.activeElement);
+  renderStoryActions();
+  if (focusInActions && storyActions.hidden && !storyActionsToggle.hidden) {
+    storyActionsToggle.focus({ preventScroll: true });
+  }
 }).observe(detail);
 el('retry-connection').addEventListener('click', () => {
   if (!view || view.pending) return;

@@ -16,10 +16,15 @@
           <button id="show-unread" type="button" aria-controls="issue-scroll" aria-pressed="false">Unread</button>
           <button id="show-today" type="button" aria-controls="issue-scroll" aria-pressed="false">Today</button>
         </nav>
-        <button id="mark-all-read" type="button" class="quiet-action" disabled>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 13 4 4L16 7m-6 10L20 7"/></svg>
-          Mark all as read
-        </button>
+        <div class="toolbar-actions">
+          <button id="toggle-story-actions" class="quiet-action story-actions-toggle" type="button" aria-label="Story actions" title="Show story actions" aria-controls="story-actions" aria-expanded="false" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="7" r="2.75"/><circle cx="6" cy="17" r="2.75"/><path d="M13 7h8m-8 10h8"/></svg>
+          </button>
+          <button id="mark-all-read" type="button" class="quiet-action" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 13 4 4L16 7m-6 10L20 7"/></svg>
+            Mark all as read
+          </button>
+        </div>
       </div>
       <p id="cloud-sync-status" class="muted" role="status" hidden></p>
     </header>
@@ -55,10 +60,7 @@
         <div class="story-layout">
           <div id="story-controls" class="story-controls">
             <button id="back-to-stories" class="back-to-stories" type="button"><span aria-hidden="true">←</span> Back to stories</button>
-            <button id="toggle-story-actions" class="quiet-action story-actions-toggle" type="button" aria-label="Story actions" title="Story actions" aria-controls="story-actions" aria-expanded="false">
-              <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="4" cy="10" r="1.4"/><circle cx="10" cy="10" r="1.4"/><circle cx="16" cy="10" r="1.4"/></svg>
-            </button>
-            <aside id="story-actions" class="story-actions" aria-label="Story actions">
+            <aside id="story-actions" class="story-actions" aria-label="Story actions" hidden>
               <div id="session-action">
                 <button id="open-session" class="story-action" type="button" disabled>Open Codex session</button>
               </div>
