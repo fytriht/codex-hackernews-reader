@@ -13,9 +13,9 @@ const el = (id) => document.getElementById(id);
 const listPane = el('issue-scroll');
 const detail = el('detail');
 const narrow = window.matchMedia('(max-width: 640px)');
-const timelineList = el('timeline-issues');
+const timelineFeed = el('timeline-feed');
 const timelineEditions = new Map();
-const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'UTC' });
+const editionDate = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 const summaryDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'Asia/Shanghai' });
 const summaryTime = new Intl.DateTimeFormat('en-US', { timeStyle: 'short', hourCycle: 'h23', timeZone: 'Asia/Shanghai' });
 const messages = el('messages');
@@ -122,9 +122,8 @@ function statusDot() {
 }
 
 function updateDot(button, unread) {
-  button.querySelector('.status-dot').classList.toggle('unread-dot', unread === true);
-  if (unread === undefined) button.removeAttribute('aria-description');
-  else button.setAttribute('aria-description', unread ? 'Unread' : 'Read');
+  button.querySelector('.status-dot').classList.toggle('unread-dot', unread);
+  button.setAttribute('aria-description', unread ? 'Unread' : 'Read');
 }
 
 function commentCount(count) {
@@ -270,33 +269,12 @@ function renderIssueBody(body, issue, error, fallback) {
 function addTimelineEdition(date) {
   const section = node('section', 'edition');
   const heading = node('h2', 'edition-heading');
-  const toggle = node('button', 'edition-toggle');
-  const label = node('span', 'edition-label');
-  const status = node('span', '');
-  const indicator = node('span', 'edition-status');
-  const chevron = node('span', 'edition-chevron');
-  const container = node('div', 'edition-body');
-  toggle.type = 'button';
-  container.id = `edition-${date ?? 'today'}`;
-  toggle.setAttribute('aria-controls', container.id);
-  chevron.setAttribute('aria-hidden', 'true');
-  label.append(node('span', 'edition-date', date ? displayDate(date) : 'Today'));
-  if (date) label.append(node('span', 'muted', weekday.format(new Date(date))));
-  indicator.append(status, statusDot());
-  toggle.append(chevron, label, indicator);
-  heading.append(toggle);
-  section.append(heading, container);
-  const edition = { section, toggle, status, container, body: issueBody(container, date) };
-  toggle.addEventListener('click', () => {
-    // A stacked heading has moved away from the start of its open issue.
-    if (!container.hidden && Math.abs(heading.getBoundingClientRect().bottom - container.getBoundingClientRect().top) > 0.5) {
-      scrollToEdition(edition);
-      return;
-    }
-    edition[mode === 'unread' ? 'unreadManual' : 'manual'] = container.hidden;
-    renderFeeds();
-    if (!container.hidden) revealEdition(edition);
-  });
+  const label = node('time', 'edition-date', date ? editionDate.format(new Date(date)) : 'Today');
+  label.dateTime = date ?? today;
+  heading.tabIndex = -1;
+  heading.append(label);
+  section.append(heading);
+  const edition = { section, heading, label, body: issueBody(section, date) };
   timelineEditions.set(date, edition);
   return edition;
 }
@@ -304,54 +282,28 @@ function addTimelineEdition(date) {
 function renderTimeline(fallback) {
   const unreadOnly = mode === 'unread';
   const dates = storyDates(unreadOnly ? 'unread' : 'all');
-  const entries = dates.map((date) => {
-    const key = date ?? liveKey();
-    const issue = issues.get(key);
-    const stories = !date && fallback ? [] : issue?.stories;
-    const error = issueErrors.has(key);
-    const unread = stories?.some(({ id }) => !isRead(id));
-    const matches = stories?.some(({ id }) => matchesUnreadFilter(id));
-    return { date, issue, error, unread, matches, visible: !unreadOnly || matches !== false || error };
-  });
-  const allRead = entries.every(({ unread }) => unread === false);
-  const visibleCount = entries.filter(({ visible }) => visible).length;
-  timelineList.style.setProperty('--edition-count', visibleCount);
   for (const [date, edition] of timelineEditions) {
     if (dates.includes(date)) continue;
     edition.section.remove();
     timelineEditions.delete(date);
   }
-  let visibleIndex = 0;
-  for (const [index, { date, issue, error, unread, matches, visible }] of entries.entries()) {
+  let hasGroups = false;
+  for (const [index, date] of dates.entries()) {
+    const key = date ?? liveKey();
+    const issue = issues.get(key);
+    const error = issueErrors.has(key);
+    const liveFallback = date === null ? fallback : undefined;
+    const matches = issue?.stories.some(({ id }) => matchesUnreadFilter(id));
     const edition = timelineEditions.get(date) ?? addTimelineEdition(date);
-    if (timelineList.children[index] !== edition.section) {
-      timelineList.insertBefore(edition.section, timelineList.children[index] ?? null);
+    if (timelineFeed.children[index] !== edition.section) {
+      timelineFeed.insertBefore(edition.section, timelineFeed.children[index] ?? null);
     }
-    edition.section.hidden = !visible;
-    if (visible) edition.section.style.setProperty('--edition-index', visibleIndex++);
-    const open = unreadOnly ? edition.unreadManual ?? (matches === true || error)
-      : edition.manual ?? (unread === true || views.all.current?.date === date || (allRead && index === 0));
-    edition.toggle.setAttribute('aria-expanded', String(open));
-    edition.container.hidden = !open;
-    setText(edition.status, issue ? '' : error ? 'Unavailable' : 'Loading…');
-    updateDot(edition.toggle, unread);
-    renderIssueBody(edition.body, issue, error, date ? undefined : fallback);
+    if (date === null) edition.label.dateTime = today;
+    edition.section.hidden = unreadOnly && !error && (Boolean(liveFallback) || matches === false);
+    if (!edition.section.hidden) hasGroups = true;
+    renderIssueBody(edition.body, issue, error, liveFallback);
   }
-  return visibleCount === 0;
-}
-
-function scrollToEdition({ container }) {
-  container.scrollIntoView({ block: 'start' });
-}
-
-function revealEdition(edition) {
-  const { body } = edition;
-  const first = body.stories.querySelector('li:not([hidden]) .story') ?? body.status;
-  const { top, bottom } = first.getBoundingClientRect();
-  const { top: listTop, bottom: listBottom } = listPane.getBoundingClientRect();
-  const { scrollMarginBlockStart, scrollMarginBlockEnd } = getComputedStyle(first);
-  if (top >= listTop + parseFloat(scrollMarginBlockStart) && bottom <= listBottom - parseFloat(scrollMarginBlockEnd)) return;
-  scrollToEdition(edition);
+  return hasGroups;
 }
 
 const todayBody = issueBody(el('today-issue'));
@@ -360,12 +312,12 @@ function renderFeeds() {
   const issue = issues.get(key);
   const error = issueErrors.has(key);
   const fallback = issue && issue.requestedDate !== issue.date ? issue.date : undefined;
-  const timelineEmpty = renderTimeline(fallback);
+  const hasGroups = renderTimeline(fallback);
   renderIssueBody(todayBody, issue, error, fallback);
   el('today-live-note').hidden = !todayBody.displayed;
-  el('timeline-feed').hidden = mode === 'today' || timelineEmpty;
+  timelineFeed.hidden = mode === 'today' || !hasGroups;
   el('today-feed').hidden = mode !== 'today';
-  el('unread-empty').hidden = mode !== 'unread' || !timelineEmpty;
+  el('unread-empty').hidden = mode !== 'unread' || hasGroups;
   updateRows();
   renderReadingControls();
 }
@@ -534,10 +486,7 @@ function showMode(next) {
   if (!narrow.matches || !previous.detailOpen) previous.scrollTop = listPane.scrollTop;
   if (view && (!narrow.matches || previous.detailOpen)) view.scrollTop = detail.scrollTop;
   mode = next;
-  if (mode === 'unread') {
-    openedInUnread.clear();
-    for (const edition of timelineEditions.values()) edition.unreadManual = undefined;
-  }
+  if (mode === 'unread') openedInUnread.clear();
   if (!undoReadBatch && !readBatch) showBulkFeedback('');
   const state = views[mode];
   if (narrow.matches) state.detailOpen = false;
@@ -547,15 +496,11 @@ function showMode(next) {
 }
 
 function openTimelineDate(date) {
-  const edition = timelineEditions.get(date);
-  if (edition) edition.manual = true;
   views.all.detailOpen = false;
-  if (mode === 'all') renderFeeds();
-  else showMode('all');
-  if (edition) {
-    edition.toggle.focus({ preventScroll: true });
-    revealEdition(edition);
-  }
+  showMode('all');
+  const heading = timelineEditions.get(date)?.heading;
+  heading?.focus({ preventScroll: true });
+  heading?.scrollIntoView({ block: 'start' });
 }
 
 function applyConversation(current, data, reset = false) {
@@ -906,7 +851,7 @@ el('back-to-stories').addEventListener('click', () => {
   const edition = timelineEditions.get(view.date);
   const body = mode === 'today' ? todayBody : edition?.body;
   const selected = body?.stories.querySelector('.story[aria-pressed="true"]');
-  const target = [selected, edition?.toggle, el('show-all-stories')].find((element) => element?.getClientRects().length)
+  const target = [selected, edition?.heading, el('show-all-stories')].find((element) => element?.getClientRects().length)
     ?? viewButtons[mode];
   target.focus({ preventScroll: true });
 });

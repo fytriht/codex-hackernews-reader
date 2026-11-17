@@ -49,7 +49,7 @@ a { color: var(--link); text-underline-offset: 3px; }
 .workspace { position: relative; display: grid; flex: 1; min-height: 0; grid-template: minmax(0, 1fr) / clamp(266px, 24%, 356px) minmax(0, 1fr); }
 .issue-scroll, .detail { min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
 .list-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--line); background: var(--list-background); }
-.issue-scroll { flex: 1; container-type: size; }
+.issue-scroll { flex: 1; }
 .quiet-action { border: 1px solid transparent; border-radius: 10px; background: transparent; }
 .toolbar-actions { --toolbar-action-size: 30px; display: flex; align-items: center; gap: 4px; margin-inline-start: auto; }
 .toolbar-action {
@@ -73,27 +73,21 @@ a { color: var(--link); text-underline-offset: 3px; }
 .unread-empty button { margin-top: 4px; font-size: 12px; }
 .bulk-read-feedback { position: absolute; z-index: 2; inset: auto 12px 12px auto; display: flex; align-items: center; gap: 6px; max-inline-size: min(42%, 390px); min-height: 42px; padding: 4px 10px; border: 1px solid var(--control-line); border-radius: 8px; background: var(--background); box-shadow: 0 3px 12px light-dark(#00000018, #0006); font-size: 12px; overflow-wrap: anywhere; }
 .bulk-read-feedback button { flex: none; padding-inline: 7px; font-size: 12px; }
-#timeline-issues, .today-issue { padding-bottom: 28px; }
-#timeline-issues { --edition-height: 26px; }
-/* The headings share the timeline as their sticky containing block. */
-.edition {
-  display: contents;
-  --edition-before: calc(var(--edition-index) * var(--edition-height));
-  --edition-after: calc((var(--edition-count) - var(--edition-index) - 1) * var(--edition-height));
+.today-issue { padding-bottom: 28px; }
+#timeline-feed { display: grid; gap: 12px; padding-block: 12px 24px; }
+.edition-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-inline: 19px;
+  scroll-margin-block-start: 12px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
 }
-.edition-heading { position: sticky; inset-block: var(--edition-before) var(--edition-after); z-index: 1; margin: 0; font: inherit; }
-.edition :is(.edition-body, .issue-state, .issue-state button, .story) { scroll-margin-block: calc(var(--edition-before) + var(--edition-height)) var(--edition-after); }
-.edition-toggle { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; min-height: 0; height: var(--edition-height); padding: 0 16px; border: 0; border-radius: 0; background: var(--list-background); text-align: left; }
-.edition-toggle:not(:disabled):hover { background: var(--hover); }
-.edition-toggle:focus-visible { outline-offset: -2px; }
-.edition-chevron { width: 6px; height: 6px; border-bottom: 1.5px solid var(--muted); border-right: 1.5px solid var(--muted); transform: rotate(-45deg); }
-.edition-toggle[aria-expanded="true"] .edition-chevron { transform: translateY(-2px) rotate(45deg); }
-.edition-label { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
-.edition-label .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.edition-date { flex: none; font-size: 13px; font-variant-numeric: tabular-nums; }
-.edition-status { display: flex; align-items: center; color: var(--muted); font-size: 11px; white-space: nowrap; }
-.edition-toggle[aria-expanded="true"] .edition-status .status-dot,
-.edition-status .status-dot:not(.unread-dot) { display: none; }
+.edition-heading::after { content: ''; flex: 1; block-size: 1px; background: var(--line); }
+.edition .issue-state { padding-block: 6px 2px; }
 .live-note { padding: 12px 19px 3px; font-size: 11px; }
 .stories { display: grid; gap: 1px; margin: 0; padding: 4px 8px 9px; list-style: none; }
 .story { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 9px; width: 100%; padding: 8px 10px; border-color: transparent; border-radius: 9px; background: transparent; font-size: 13px; text-align: left; }
@@ -104,6 +98,9 @@ a { color: var(--link); text-underline-offset: 3px; }
 .row-title { font-weight: var(--weight-medium); line-height: 1.4; overflow-wrap: anywhere; }
 .row-meta { color: var(--muted); font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; }
 .story .status-dot { margin-top: 5px; }
+.edition .stories { gap: 0; padding-block: 3px 0; }
+.edition .story { padding-block: 6px; }
+.edition .story:has(.unread-dot) .row-title { font-weight: var(--weight-semibold); }
 .welcome { display: grid; min-width: 0; place-items: center; padding: 24px; text-align: center; }
 .welcome-inner { max-width: 30ch; }
 .welcome-icon { display: inline-grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 12px; color: var(--muted); background: var(--surface); }
@@ -269,8 +266,4 @@ a { color: var(--link); text-underline-offset: 3px; }
 @media (pointer: coarse) {
   .story, .feed-switch button, .story-action, .quiet-action, .back-to-stories, .notice button, .unread-empty button { min-height: 44px; }
   .toolbar-actions { --toolbar-action-size: 44px; }
-}
-@container (height < calc(7 * 26px)) {
-  .edition-heading { position: static; }
-  .edition :is(.edition-body, .issue-state, .issue-state button, .story) { scroll-margin-block: 0; }
 }
