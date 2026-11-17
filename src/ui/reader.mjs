@@ -43,8 +43,8 @@ let readSyncRunning = false;
 let readSyncRequested = false;
 let today = utcDate();
 const feeds = {
-  archive: { scrollTop: 0, detailOpen: false },
-  today: { scrollTop: 0, detailOpen: false },
+  archive: { scrollTop: 0, detailOpen: false, openedInUnread: new Set() },
+  today: { scrollTop: 0, detailOpen: false, openedInUnread: new Set() },
 };
 let feed = 'archive';
 let unreadOnly = false;
@@ -92,6 +92,10 @@ async function call(name, args = {}, options) {
 
 function isRead(id) {
   return readStates.get(id)?.read === true;
+}
+
+function matchesUnreadFilter(id, name) {
+  return !isRead(id) || feeds[name].openedInUnread.has(id);
 }
 
 function rememberRead(id, read, revision = ++readRevision) {
@@ -283,7 +287,10 @@ function renderArchive() {
   const dates = recentDates(today).slice(1);
   const unreadByDate = dates.map((date) => issues.get(date)?.stories.some((story) => !isRead(story.id)));
   const allRead = unreadByDate.every((unread) => unread === false);
-  const visible = dates.map((date, index) => !unreadOnly || unreadByDate[index] !== false || issueErrors.has(date));
+  const matchesByDate = unreadOnly
+    ? dates.map((date) => issues.get(date)?.stories.some(({ id }) => matchesUnreadFilter(id, 'archive')))
+    : unreadByDate;
+  const visible = dates.map((date, index) => !unreadOnly || matchesByDate[index] !== false || issueErrors.has(date));
   const visibleCount = visible.filter(Boolean).length;
   archiveList.style.setProperty('--edition-count', visibleCount);
   for (const [date, edition] of archiveEditions) {
@@ -302,8 +309,7 @@ function renderArchive() {
     const issue = issues.get(date);
     const error = issueErrors.has(date);
     const unread = unreadByDate[index];
-    // Keep the issue being read open even when its last unread story was just opened.
-    const open = unreadOnly ? edition.unreadManual ?? (unread || error)
+    const open = unreadOnly ? edition.unreadManual ?? (matchesByDate[index] || error)
       : edition.manual ?? (unread || feeds.archive.current?.date === date || (allRead && index === 0));
     edition.toggle.setAttribute('aria-expanded', String(open));
     edition.container.hidden = !open;
@@ -335,7 +341,7 @@ function renderFeeds() {
   const error = issueErrors.has(key);
   renderIssueBody(todayBody, issue, error, issue && issue.requestedDate !== issue.date ? issue.date : undefined);
   const todayEmpty = unreadOnly && !error && todayBody.displayed?.stories.length > 0 &&
-    !todayBody.displayed.stories.some(({ id }) => !isRead(id));
+    !todayBody.displayed.stories.some(({ id }) => matchesUnreadFilter(id, 'today'));
   const empty = feed === 'archive' ? archiveEmpty : todayEmpty;
   el('archive-feed').hidden = feed !== 'archive' || archiveEmpty;
   el('today-feed').hidden = feed !== 'today' || todayEmpty;
@@ -346,16 +352,16 @@ function renderFeeds() {
 }
 
 function updateRows() {
-  for (const [body, current] of [
-    [todayBody, feeds.today.current],
-    ...[...archiveEditions.values()].map(({ body }) => [body, feeds.archive.current]),
+  for (const [body, name] of [
+    [todayBody, 'today'],
+    ...[...archiveEditions.values()].map(({ body }) => [body, 'archive']),
   ]) {
+    const { current } = feeds[name];
     for (const button of body.stories.querySelectorAll('.story')) {
       const id = Number(button.dataset.storyId);
-      const unread = !isRead(id);
-      button.parentElement.hidden = unreadOnly && !unread;
+      button.parentElement.hidden = unreadOnly && !matchesUnreadFilter(id, name);
       button.setAttribute('aria-pressed', String(current?.story.id === id && current.date === body.date));
-      updateDot(button, unread);
+      updateDot(button, !isRead(id));
     }
   }
   if (view) renderReadButton(view);
@@ -414,6 +420,7 @@ function showReadFilter(unread) {
   if (unreadOnly === unread) return;
   unreadOnly = unread;
   if (unread) {
+    for (const state of Object.values(feeds)) state.openedInUnread.clear();
     for (const edition of archiveEditions.values()) edition.unreadManual = undefined;
   }
   if (!undoReadBatch && !readBatch) showBulkFeedback('');
@@ -821,14 +828,15 @@ function openStory(story, date) {
   if (!undoReadBatch && !readBatch) showBulkFeedback('');
   forgetBulkUndo(story.id);
   const state = feeds[feed];
+  if (unreadOnly && !isRead(story.id)) state.openedInUnread.add(story.id);
   if (!state.detailOpen && narrow.matches) state.scrollTop = listPane.scrollTop;
   state.detailOpen = true;
   if (view?.story.id === story.id) {
     view.date = date;
     el('workspace').setAttribute('data-detail-open', '');
     renderFeeds();
-    if (narrow.matches) detail.scrollTop = view.scrollTop ?? 0;
-    if (narrow.matches || unreadOnly) {
+    if (narrow.matches) {
+      detail.scrollTop = view.scrollTop ?? 0;
       (detail.scrollTop ? detail : storyTitle).focus({ preventScroll: true });
     }
     changeRead(view, true);
@@ -838,7 +846,7 @@ function openStory(story, date) {
   showStory(state.current);
   renderFeeds();
   updateConversation(view, 'open_hn_story');
-  if (narrow.matches || unreadOnly) storyTitle.focus({ preventScroll: true });
+  if (narrow.matches) storyTitle.focus({ preventScroll: true });
 }
 
 el('show-archive').addEventListener('click', () => showFeed('archive'));
