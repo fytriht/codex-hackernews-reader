@@ -18,11 +18,11 @@ test('a partial list for today is enough to display today', async () => {
 
 test('confirmed absence for today falls back by one calendar day', async () => {
   const visited = [];
-  const issue = await loadIssue(undefined, { latest, loadDay: async (date) => {
-    visited.push(date);
+  const issue = await loadIssue(undefined, { latest, loadDay: async (date, limit) => {
+    visited.push([date, limit]);
     return date === previous ? stories : [];
   } });
-  assert.deepEqual(visited, [latest, previous]);
+  assert.deepEqual(visited, [[latest, 20], [previous, 10]]);
   assert.equal(issue.requestedDate, latest);
   assert.equal(issue.date, previous);
   assert.match(issue.source, /day=2026-10-31$/);
@@ -48,16 +48,20 @@ test('the archive parser distinguishes confirmed absence from an unexpected page
   assert.throws(() => parseArchive('<html><body>Request blocked</body></html>'), /unrecognized page/);
 });
 
-test('the archive keeps the HN order and limits the issue to ten posts', () => {
-  const rows = Array.from({ length: 11 }, (_, index) => `
+test('issues keep the HN order with 20 posts today and 10 on a past date', async () => {
+  const rows = Array.from({ length: 21 }, (_, index) => `
     <tr class="athing" id="${101 + index}">
       <td><span class="rank">${index + 1}.</span></td>
       <td><span class="titleline"><a href="item?id=${101 + index}">Story ${index + 1}</a></span></td>
     </tr>
     <tr><td class="subline"><a href="item?id=${101 + index}">3 comments</a></td></tr>`);
-  const result = parseArchive(`<table>${rows.join('')}</table>`);
-  assert.deepEqual(result.map(({ id }) => id), [101, 102, 103, 104, 105, 106, 107, 108, 109, 110]);
-  assert.equal(result[0].comments, 3);
+  const html = `<table>${rows.join('')}</table>`;
+  const loadDay = async (_date, limit) => parseArchive(html, limit);
+  const today = await loadIssue(undefined, { latest, loadDay });
+  const archive = await loadIssue(previous, { latest, loadDay });
+  assert.deepEqual(today.stories.map(({ id }) => id), Array.from({ length: 20 }, (_, index) => 101 + index));
+  assert.deepEqual(archive.stories, today.stories.slice(0, 10));
+  assert.equal(today.stories[0].comments, 3);
 });
 
 test('the UTC archive day rolls over at 08:00 in UTC+8', () => {

@@ -89,18 +89,23 @@ a { color: var(--link); text-underline-offset: 3px; cursor: default; }
 .bulk-read-feedback { position: absolute; z-index: 2; inset: auto 12px 12px auto; display: flex; align-items: center; gap: 6px; max-inline-size: min(42%, 390px); min-height: 42px; padding: 4px 10px; border: 1px solid var(--control-line); border-radius: 8px; background: var(--background); box-shadow: 0 3px 12px light-dark(#00000018, #0006); font-size: 12px; overflow-wrap: anywhere; }
 .bulk-read-feedback button { flex: none; padding-inline: 7px; font-size: 12px; }
 .today-issue { padding-bottom: 28px; }
-#timeline-feed { display: grid; gap: 12px; padding-block: 12px 24px; }
+#timeline-feed { display: grid; gap: 6px; padding-block: 6px 24px; }
+.edition { scroll-margin-block-start: 6px; }
 .edition-heading {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-inline: 19px;
-  scroll-margin-block-start: 12px;
+  padding: 6px 19px 3px;
+  background: var(--list-background);
   color: var(--muted);
   font-size: 12px;
   font-weight: var(--weight-medium);
   font-variant-numeric: tabular-nums;
 }
+.edition-heading:focus-visible { outline-offset: -2px; }
 .edition-heading::after { content: ''; flex: 1; block-size: 1px; background: var(--line); }
 .edition .issue-state { padding-block: 6px 2px; }
 .live-note { padding: 12px 19px 3px; font-size: 11px; }

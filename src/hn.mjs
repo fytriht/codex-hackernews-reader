@@ -3,9 +3,15 @@ import { isDate, moveDate, utcDate } from './dates.mjs';
 
 const base = 'https://news.ycombinator.com';
 const absent = /^We don't have that data yet\.?$/i;
+const archiveStoryLimit = 10;
+const todayStoryLimit = 20;
 
 export const itemUrl = (id) => `${base}/item?id=${id}`;
 export const archiveUrl = (date) => `${base}/front?day=${date}`;
+
+export function issueStoryLimit(date, latest) {
+  return date === latest ? todayStoryLimit : archiveStoryLimit;
+}
 
 function clean(text) {
   return text.replace(/\s+/g, ' ').trim();
@@ -21,7 +27,7 @@ function webUrl(value) {
   }
 }
 
-export function parseArchive(html) {
+export function parseArchive(html, limit = archiveStoryLimit) {
   const $ = load(html);
   if (absent.test(clean($.root().text()))) return [];
 
@@ -44,7 +50,7 @@ export function parseArchive(html) {
   });
 
   if (!stories.length) throw new Error('The Hacker News archive returned an unrecognized page');
-  return stories.slice(0, 10);
+  return stories.slice(0, limit);
 }
 
 export async function loadIssue(date, { latest = utcDate(), loadDay } = {}) {
@@ -52,16 +58,16 @@ export async function loadIssue(date, { latest = utcDate(), loadDay } = {}) {
   if (!isDate(requestedDate) || requestedDate > latest) throw new Error('Invalid Hacker News issue date');
 
   let displayedDate = requestedDate;
-  let stories = await loadDay(displayedDate);
+  let stories = await loadDay(displayedDate, issueStoryLimit(displayedDate, latest));
   if (!stories.length && requestedDate === latest) {
     displayedDate = moveDate(requestedDate, -1);
-    stories = await loadDay(displayedDate);
+    stories = await loadDay(displayedDate, issueStoryLimit(displayedDate, latest));
   }
 
   return { latest, requestedDate, date: displayedDate, source: archiveUrl(displayedDate), stories };
 }
 
-export async function fetchArchive(date) {
+export async function fetchArchive(date, limit) {
   const response = await fetch(archiveUrl(date), {
     signal: AbortSignal.timeout(12_000), redirect: 'error',
     headers: { Accept: 'text/html, text/plain;q=0.9', 'User-Agent': 'HN-Reader/0.2' },
@@ -70,5 +76,5 @@ export async function fetchArchive(date) {
     await response.body?.cancel();
     throw new Error(`Unexpected Hacker News response (${response.status})`);
   }
-  return parseArchive(await response.text());
+  return parseArchive(await response.text(), limit);
 }

@@ -14,6 +14,18 @@ const sampleStories = [
   ['The end of Microsoft Research’s AI Frontiers group', 'hunch.net', 310],
   ['Building small tools for the web', 'example.com', 18],
 ];
+const extraTodayStories = [
+  ['A field guide to local-first software', 'example.com', 46],
+  ['How a mechanical clock keeps time', 'example.com', 31],
+  ['Show HN: A tiny notebook for the terminal', 'example.com', 52],
+  ['Restoring a paper map from 1890', 'example.com', 13],
+  ['What happens when a filesystem runs out of space?', 'example.com', 87],
+  ['An illustrated introduction to color spaces', 'example.com', 25],
+  ['A simpler way to search personal notes', 'example.com', 19],
+  ['The history of the first pocket calculator', 'example.com', 34],
+  ['Rendering a city map with standard browser APIs', 'example.com', 22],
+  ['Making software easier to maintain', 'example.com', 63],
+];
 const summary = [
   '**BUI 的目标是把 Blender 的界面体验做成可独立使用的库。**项目强调多语言支持和性能，讨论主要集中在基准测试、许可证和无障碍支持。',
   '## 项目原文',
@@ -34,8 +46,10 @@ function isRead(id) {
 }
 
 function listIssue(date = utcDate()) {
+  const latest = utcDate();
   const base = issueBase(date);
-  const stories = sampleStories.map(([title, site, comments], index) => {
+  const samples = date === latest ? [...sampleStories, ...extraTodayStories] : sampleStories;
+  const stories = samples.map(([title, site, comments], index) => {
     const rank = index + 1;
     const id = base + rank;
     return {
@@ -45,7 +59,7 @@ function listIssue(date = utcDate()) {
       read: isRead(id),
     };
   });
-  return { date, requestedDate: date, latest: utcDate(), stories };
+  return { date, requestedDate: date, latest, stories };
 }
 
 function conversation(storyId, after = 0) {

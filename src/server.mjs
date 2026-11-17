@@ -10,7 +10,7 @@ import packageInfo from '../package.json' with { type: 'json' };
 import { CodexClient } from './codex.mjs';
 import { ReaderConversations } from './conversations.mjs';
 import { isDate, recentDates, utcDate } from './dates.mjs';
-import { archiveUrl, fetchArchive, loadIssue } from './hn.mjs';
+import { archiveUrl, fetchArchive, issueStoryLimit, loadIssue } from './hn.mjs';
 import { ReaderStore } from './store.mjs';
 import { ReaderReadSync, cloudSyncSignIn } from './read-sync.mjs';
 import { maxQueryIds, readSyncPath } from './read-sync-protocol.mjs';
@@ -43,18 +43,19 @@ const storyId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const requestId = z.string().uuid();
 const dayCache = new Map();
 
-function loadDay(day) {
-  const entry = dayCache.get(day);
+function loadDay(day, limit) {
+  const cacheKey = `${day}:${limit}`;
+  const entry = dayCache.get(cacheKey);
   if (entry && entry.until > Date.now()) return entry.value;
-  const value = fetchArchive(day).then((stories) => {
+  const value = fetchArchive(day, limit).then((stories) => {
     if (stories.length) store.addIssue(stories, day);
     return stories;
   }).catch((error) => {
-    if (dayCache.get(day)?.value === value) dayCache.delete(day);
+    if (dayCache.get(cacheKey)?.value === value) dayCache.delete(cacheKey);
     throw error;
   });
   if (dayCache.size >= 100) dayCache.delete(dayCache.keys().next().value);
-  dayCache.set(day, { value, until: Date.now() + 50_000 });
+  dayCache.set(cacheKey, { value, until: Date.now() + 50_000 });
   return value;
 }
 
@@ -102,7 +103,7 @@ appTool('get_hn_cached_issues', 'Read saved Hacker News issues', {}, async () =>
   const { key } = await readSync.account();
   const latest = utcDate();
   const issues = recentDates(latest).flatMap((day) => {
-    const stories = store.cachedIssue(day, key);
+    const stories = store.cachedIssue(day, key)?.slice(0, issueStoryLimit(day, latest));
     return stories ? [{ latest, requestedDate: day, date: day, source: archiveUrl(day), stories }] : [];
   });
   return { latest, issues };
@@ -110,7 +111,7 @@ appTool('get_hn_cached_issues', 'Read saved Hacker News issues', {}, async () =>
 
 server.registerTool('list_hn_issue', {
   title: 'Read Hacker News daily issue',
-  description: 'Read the top 10 stories for a UTC date from the Hacker News archive. If the date is omitted, use today, or yesterday if today is not yet available.',
+  description: 'Read the top 20 stories for today or the top 10 for a past UTC date from the Hacker News archive. If the date is omitted, use today, or yesterday if today is not yet available.',
   inputSchema: { date: date.optional() },
   annotations: readOnly,
 }, async ({ date }) => {

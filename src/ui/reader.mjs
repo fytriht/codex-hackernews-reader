@@ -506,9 +506,9 @@ function showMode(next) {
 function openTimelineDate(date) {
   views.all.detailOpen = false;
   showMode('all');
-  const heading = timelineEditions.get(date)?.heading;
-  heading?.focus({ preventScroll: true });
-  heading?.scrollIntoView({ block: 'start' });
+  const edition = timelineEditions.get(date);
+  edition?.heading.focus({ preventScroll: true });
+  edition?.section.scrollIntoView({ block: 'start' });
 }
 
 function applyConversation(current, data, reset = false) {
