@@ -134,6 +134,10 @@ appTool('open_hn_story', 'Open story conversation', { storyId }, async ({ storyI
 appTool('set_hn_story_read', 'Set story read state', { storyId, read: z.boolean() },
   async ({ storyId, read }) => store.setRead(storyId, read, (await readSync.account()).key),
   { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+appTool('set_hn_stories_read', 'Set read state for multiple stories', {
+  storyIds: z.array(storyId).min(1).max(maxQueryIds), read: z.boolean(),
+}, async ({ storyIds, read }) => store.setReads(storyIds, read, (await readSync.account()).key),
+  { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
 appTool('sync_hn_read_state', 'Sync story read status', { storyIds: z.array(storyId).max(maxQueryIds) },
   ({ storyIds }) => readSync.sync([...new Set(storyIds)]), generate);
 appTool('open_hn_session', 'Open Codex session', { storyId }, async ({ storyId }) => {

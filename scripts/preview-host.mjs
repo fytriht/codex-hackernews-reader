@@ -26,9 +26,15 @@ const regenerations = new Map();
 const sampleCompletedAt = Date.now() - 15 * 60_000;
 let sequence = 1;
 let summaryPrompt = defaultPrompt;
+const issueBase = (date) => Date.parse(date) / 86_400_000 * 100;
+const unreadBase = issueBase(unreadDate);
+
+function isRead(id) {
+  return reads.get(id) ?? (id <= unreadBase + 4 || id > unreadBase + sampleStories.length);
+}
 
 function listIssue(date = utcDate()) {
-  const base = Date.parse(date) / 86_400_000 * 100;
+  const base = issueBase(date);
   const stories = sampleStories.map(([title, site, comments], index) => {
     const rank = index + 1;
     const id = base + rank;
@@ -36,7 +42,7 @@ function listIssue(date = utcDate()) {
       id, title, site, comments, rank,
       url: `https://${site}/`,
       discussionUrl: `https://news.ycombinator.com/item?id=${id}`,
-      read: reads.get(id) ?? (date !== unreadDate || index < 4),
+      read: isRead(id),
     };
   });
   return { date, requestedDate: date, latest: utcDate(), stories };
@@ -77,6 +83,11 @@ const tools = {
   set_hn_story_read({ storyId, read }) {
     reads.set(storyId, read);
     return { read };
+  },
+  set_hn_stories_read({ storyIds, read }) {
+    const changedIds = [...new Set(storyIds)].filter((id) => isRead(id) !== read);
+    for (const id of changedIds) reads.set(id, read);
+    return { changedIds };
   },
   sync_hn_read_state: () => ({ states: [], error: '' }),
   get_hn_summary_prompt: () => ({ prompt: summaryPrompt }),

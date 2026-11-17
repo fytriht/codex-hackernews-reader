@@ -51,9 +51,21 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
 .status-dot.unread-dot { visibility: visible; }
 .issue-state { padding: 10px 18px; color: var(--muted); font-size: 13px; }
 .issue-state button { margin-top: 7px; }
-.workspace { display: grid; flex: 1; min-height: 0; grid-template: minmax(0, 1fr) / clamp(266px, 24%, 356px) minmax(0, 1fr); }
-.list-pane, .detail { min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
-.list-pane { container-type: size; border-right: 1px solid var(--line); background: var(--list-background); }
+.workspace { position: relative; display: grid; flex: 1; min-height: 0; grid-template: minmax(0, 1fr) / clamp(266px, 24%, 356px) minmax(0, 1fr); }
+.issue-scroll, .detail { min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
+.list-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--line); background: var(--list-background); }
+.issue-scroll { flex: 1; container-type: size; }
+.reading-toolbar { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 4px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.reading-toolbar button { min-height: 26px; padding: 3px 9px; border-radius: 7px; font-size: 12px; }
+.reading-filter button[aria-pressed="true"]:hover { background: var(--background); }
+#mark-all-read { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+#mark-all-read svg { flex: none; width: 16px; height: 16px; }
+.unread-empty { display: grid; justify-items: center; gap: 4px; padding: 36px 12px; text-align: center; }
+.unread-empty svg { width: 20px; height: 20px; margin-bottom: 3px; color: var(--muted); }
+.unread-empty p:first-of-type { font-size: 13px; font-weight: var(--weight-semibold); }
+.unread-empty button { margin-top: 4px; font-size: 12px; }
+.bulk-read-feedback { position: absolute; z-index: 2; inset: auto 12px 12px auto; display: flex; align-items: center; gap: 6px; max-inline-size: min(42%, 390px); min-height: 42px; padding: 4px 10px; border: 1px solid var(--control-line); border-radius: 8px; background: var(--background); box-shadow: 0 3px 12px light-dark(#00000018, #0006); font-size: 12px; overflow-wrap: anywhere; }
+.bulk-read-feedback button { flex: none; padding-inline: 7px; font-size: 12px; }
 #archive-issues, .today-issue { padding-bottom: 28px; }
 #archive-issues { --edition-height: 26px; }
 /* The headings share the archive as their sticky containing block. */
@@ -133,7 +145,7 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
   display: flex;
   justify-content: flex-end;
 }
-.story-actions-toggle { border: 1px solid transparent; border-radius: 10px; background: transparent; }
+.quiet-action { border: 1px solid transparent; border-radius: 10px; background: transparent; }
 .story-actions-toggle { display: grid; flex: none; place-items: center; width: 36px; min-height: 36px; padding: 0; }
 .story-actions-toggle svg { width: 20px; height: 20px; }
 .story-actions-toggle[aria-expanded="true"] { background: var(--selected); }
@@ -239,8 +251,9 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
   .detail { --reading-gutter: 16px; scroll-padding-block-start: 48px; }
   .header-line { column-gap: 8px; }
   .brand { flex-basis: 100%; }
-  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .workspace { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); }
   .list-pane { border-right: 0; }
+  .bulk-read-feedback { position: static; grid-row: 2; justify-content: space-between; max-inline-size: none; border-width: 1px 0 0; border-radius: 0; background: var(--list-background); box-shadow: none; }
   .welcome, .workspace[data-detail-open] .list-pane, .workspace:not([data-detail-open]) .detail { display: none; }
   .story-layout { display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding-block-start: 0; padding-inline: var(--reading-gutter); }
   .story-header, .summary-content { inline-size: 100%; }
@@ -257,7 +270,7 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
   .back-to-stories { display: inline-flex; align-items: center; gap: 4px; padding-inline-start: 0; }
 }
 @media (pointer: coarse) {
-  .story, .feed-switch button, .story-action, .story-actions-toggle, .back-to-stories, .notice button,
+  .story, .feed-switch button, .reading-toolbar button, .story-action, .quiet-action, .back-to-stories, .notice button, .unread-empty button { min-height: 44px; }
   .story-actions-toggle { width: 44px; }
 }
 @container (height < calc(7 * 26px)) {

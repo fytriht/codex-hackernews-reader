@@ -123,6 +123,19 @@ export class ReaderStore {
     return { read };
   }
 
+  setReads(ids, read, account = '') {
+    return this.transaction(() => {
+      const stories = [...new Set(ids)].map((id) => this.story(id));
+      const changedIds = [];
+      for (const state of this.withReadState(stories, account)) {
+        if (state.read === read) continue;
+        this.writeRead(state.id, read, account);
+        changedIds.push(state.id);
+      }
+      return { changedIds };
+    });
+  }
+
   writeRead(id, read, account) {
     if (!account) {
       this.db.prepare('UPDATE stories SET read_at = ? WHERE id = ?').run(read ? Date.now() : null, id);

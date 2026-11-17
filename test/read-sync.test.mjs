@@ -85,6 +85,34 @@ test('two devices sync in both directions, import only once and preserve a cloud
   assert.deepEqual(b.store.pendingReads(other.key, 10), []);
 });
 
+test('bulk read changes are atomic, sync normally and can restore just the changed stories', async (t) => {
+  const remote = cloud();
+  const a = setup(t, remote.request);
+  const b = setup(t, remote.request);
+  const alreadyRead = { ...story, id: 43 };
+  const ids = [story.id, alreadyRead.id];
+  const account = await a.sync.account();
+  for (const device of [a, b]) {
+    device.store.addIssue([alreadyRead]);
+    device.sync.setEnabled(account, true);
+  }
+  a.store.setRead(alreadyRead.id, true, account.key);
+  assert.throws(() => a.store.setReads([story.id, 44], true, account.key), /no longer in the list/);
+  assert.equal(a.store.withReadState([story], account.key)[0].read, false);
+
+  const { changedIds } = a.store.setReads([...ids, story.id], true, account.key);
+  assert.deepEqual(changedIds, [story.id]);
+  assert.deepEqual(a.store.setReads(ids, true, account.key).changedIds, []);
+  await a.sync.sync(ids);
+  assert.deepEqual((await b.sync.sync(ids)).states, ids.map((id) => ({ id, read: true })));
+
+  a.store.setReads(changedIds, false, account.key);
+  await a.sync.sync(ids);
+  assert.deepEqual((await b.sync.sync(ids)).states, [
+    { id: story.id, read: false }, { id: alreadyRead.id, read: true },
+  ]);
+});
+
 function workerRequest(t) {
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
