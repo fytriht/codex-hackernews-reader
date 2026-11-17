@@ -33,7 +33,7 @@ a { color: var(--link); text-underline-offset: 3px; cursor: default; }
 .reader { --sidebar-width: clamp(266px, 24%, 356px); --reading-font-size: 14px; height: 100dvh; display: flex; flex-direction: column; }
 .reader-header { --toolbar-gutter: 20px; --toolbar-action-size: 30px; position: relative; z-index: 2; flex: none; padding-block: 10px; border-bottom: 1px solid var(--line); background: var(--list-background); }
 .header-line { display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); align-items: center; }
-.feed-toolbar { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 4px; padding-inline: var(--toolbar-gutter); }
+.feed-toolbar { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 4px; padding-inline: 19px; }
 .feed-toolbar::after { position: absolute; inset-inline-end: 0; inline-size: 1px; block-size: 22px; background: var(--line); content: ''; }
 .story-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; padding-inline: var(--toolbar-gutter); }
 #story-title { min-width: 0; overflow: hidden; color: var(--text); font-size: 14px; font-weight: var(--weight-regular); text-overflow: ellipsis; white-space: nowrap; }
