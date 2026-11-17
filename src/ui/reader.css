@@ -30,13 +30,13 @@ button:disabled { cursor: default; opacity: .45; }
 button:not(:disabled):hover { background: var(--hover); }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 a { color: var(--link); text-underline-offset: 3px; }
-.reader { --sidebar-width: clamp(266px, 24%, 356px); --reading-font-size: 15px; height: 100dvh; display: flex; flex-direction: column; }
+.reader { --sidebar-width: clamp(266px, 24%, 356px); --reading-font-size: 14px; height: 100dvh; display: flex; flex-direction: column; }
 .reader-header { --toolbar-gutter: 20px; --toolbar-action-size: 30px; position: relative; z-index: 2; flex: none; padding-block: 10px; border-bottom: 1px solid var(--line); background: var(--list-background); }
 .header-line { display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); align-items: center; }
 .feed-toolbar { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 4px; padding-inline: var(--toolbar-gutter); }
 .feed-toolbar::after { position: absolute; inset-inline-end: 0; inline-size: 1px; block-size: 22px; background: var(--line); content: ''; }
 .story-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; padding-inline: var(--toolbar-gutter); }
-#story-title { min-width: 0; overflow: hidden; color: var(--text); font-size: var(--reading-font-size); font-weight: var(--weight-regular); text-overflow: ellipsis; white-space: nowrap; }
+#story-title { min-width: 0; overflow: hidden; color: var(--text); font-size: 14px; font-weight: var(--weight-regular); text-overflow: ellipsis; white-space: nowrap; }
 #toggle-story-actions { flex: none; }
 .feed-switch { display: inline-flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--hover); }
 .feed-switch button { display: inline-flex; align-items: center; min-height: 26px; padding: 3px 9px; border-color: transparent; border-radius: 7px; background: transparent; font-size: 12px; font-weight: var(--weight-regular); white-space: nowrap; }
@@ -76,7 +76,7 @@ a { color: var(--link); text-underline-offset: 3px; }
   background: #101010;
   box-shadow: 0 5px 12px #0003;
   color: #fff;
-  font-size: 13px;
+  font-size: 12px;
   line-height: 18px;
   text-align: center;
   overflow-wrap: anywhere;
