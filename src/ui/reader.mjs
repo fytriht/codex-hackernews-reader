@@ -30,10 +30,10 @@ const sessionButton = el('open-session');
 const regenerateButton = el('regenerate-summary');
 const readButton = el('mark-read-state');
 const viewButtons = { all: el('show-all'), unread: el('show-unread'), today: el('show-today') };
-const bulkReadTitles = {
-  all: 'Mark all loaded archive stories as read',
-  unread: 'Mark all loaded unread stories as read',
-  today: 'Mark all of today’s stories as read',
+const bulkReadDescriptions = {
+  all: 'Applies to all loaded archive stories.',
+  unread: 'Applies to all loaded unread stories.',
+  today: 'Applies to all of today’s stories.',
 };
 const bulkReadButton = el('mark-all-read');
 const undoReadButton = el('undo-mark-all-read');
@@ -367,7 +367,7 @@ function renderReadingControls() {
   for (const [name, button] of Object.entries(viewButtons)) {
     button.setAttribute('aria-pressed', String(name === mode));
   }
-  bulkReadButton.title = bulkReadTitles[mode];
+  bulkReadButton.setAttribute('aria-description', bulkReadDescriptions[mode]);
   bulkReadButton.disabled = Boolean(readBatch) || unreadStoryIds(mode).length === 0;
   undoReadButton.hidden = !undoReadBatch?.ids.size;
   undoReadButton.disabled = Boolean(readBatch);

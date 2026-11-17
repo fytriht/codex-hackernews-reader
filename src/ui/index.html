@@ -10,21 +10,20 @@
   <main class="reader" aria-label="Hacker News Reader">
     <header class="reader-header">
       <div class="header-line">
-        <span class="brand-icon" aria-hidden="true"><!-- reader icon --></span>
-        <nav class="feed-switch" aria-label="Story views">
-          <button id="show-all" type="button" aria-controls="issue-scroll" aria-pressed="true">All</button>
-          <button id="show-unread" type="button" aria-controls="issue-scroll" aria-pressed="false">Unread</button>
-          <button id="show-today" type="button" aria-controls="issue-scroll" aria-pressed="false">Today</button>
-        </nav>
-        <div class="toolbar-actions">
-          <button id="toggle-story-actions" class="quiet-action toolbar-action" type="button" aria-label="Story actions" title="Show story actions" aria-controls="story-actions" aria-expanded="false" hidden>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2.75"/><circle cx="6" cy="17" r="2.75"/><path d="M13 7h8m-8 10h8"/></svg>
-          </button>
-          <button id="mark-all-read" type="button" class="quiet-action toolbar-action" disabled>
+        <div class="feed-toolbar">
+          <nav class="feed-switch" aria-label="Story views">
+            <button id="show-all" type="button" aria-controls="issue-scroll" aria-pressed="true">All</button>
+            <button id="show-unread" type="button" aria-controls="issue-scroll" aria-pressed="false">Unread</button>
+            <button id="show-today" type="button" aria-controls="issue-scroll" aria-pressed="false">Today</button>
+          </nav>
+          <button id="mark-all-read" type="button" class="quiet-action toolbar-action" aria-labelledby="mark-all-tooltip" disabled>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 12 4 4 9-9m-4 8 1 1 8-8"/></svg>
-            Mark all as read
+            <span id="mark-all-tooltip" class="toolbar-tooltip">Mark all as read</span>
           </button>
         </div>
+        <button id="toggle-story-actions" class="quiet-action toolbar-action" type="button" aria-label="Story actions" title="Show story actions" aria-controls="story-actions" aria-expanded="false" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2.75"/><circle cx="6" cy="17" r="2.75"/><path d="M13 7h8m-8 10h8"/></svg>
+        </button>
       </div>
       <p id="cloud-sync-status" class="muted" role="status" hidden></p>
     </header>
