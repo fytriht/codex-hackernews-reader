@@ -7,33 +7,28 @@
   <!-- app styles -->
 </head>
 <body>
-  <main class="reader">
+  <main class="reader" aria-label="Hacker News Reader">
     <header class="reader-header">
       <div class="header-line">
-        <div class="brand"><span class="brand-icon" aria-hidden="true"><!-- reader icon --></span><h1>Hacker News Reader</h1></div>
-        <nav class="feed-switch" aria-label="Story feeds">
-          <button id="show-archive" type="button" aria-controls="archive-feed" aria-pressed="true">Archive</button>
-          <button id="show-today" type="button" aria-controls="today-feed" aria-pressed="false">Today</button>
+        <span class="brand-icon" aria-hidden="true"><!-- reader icon --></span>
+        <nav class="feed-switch" aria-label="Story views">
+          <button id="show-all" type="button" aria-controls="issue-scroll" aria-pressed="true">All</button>
+          <button id="show-unread" type="button" aria-controls="issue-scroll" aria-pressed="false">Unread</button>
+          <button id="show-today" type="button" aria-controls="issue-scroll" aria-pressed="false">Today</button>
         </nav>
+        <button id="mark-all-read" type="button" class="quiet-action" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 13 4 4L16 7m-6 10L20 7"/></svg>
+          Mark all as read
+        </button>
       </div>
       <p id="cloud-sync-status" class="muted" role="status" hidden></p>
     </header>
     <div id="workspace" class="workspace">
       <section id="issue-pane" class="list-pane" aria-label="Stories">
-        <div id="reading-toolbar" class="reading-toolbar" hidden>
-          <div class="feed-switch reading-filter" role="group" aria-label="Reading status">
-            <button id="filter-all" type="button" aria-pressed="true">All</button>
-            <button id="filter-unread" type="button" aria-pressed="false">Unread</button>
-          </div>
-          <button id="mark-all-read" type="button" class="quiet-action" disabled>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 13 4 4L16 7m-6 10L20 7"/></svg>
-            Mark all as read
-          </button>
-        </div>
         <div id="issue-scroll" class="issue-scroll">
           <p id="reader-status" class="issue-state" role="status">Opening Hacker News Reader…</p>
-          <section id="archive-feed" aria-label="Archive">
-            <div id="archive-issues"></div>
+          <section id="timeline-feed" aria-label="Story timeline">
+            <div id="timeline-issues"></div>
           </section>
           <section id="today-feed" aria-label="Today" hidden>
             <p id="today-live-note" class="live-note muted" hidden><span class="live-label">Live</span><span>Updates every minute</span></p>
@@ -42,7 +37,7 @@
           <div id="unread-empty" class="unread-empty" hidden>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-5"/></svg>
             <p>You’re all caught up</p>
-            <p id="unread-empty-message" class="muted" role="status"></p>
+            <p class="muted" role="status">No unread stories.</p>
             <button id="show-all-stories" type="button">Show all stories</button>
           </div>
         </div>

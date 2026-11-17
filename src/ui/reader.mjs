@@ -13,8 +13,8 @@ const el = (id) => document.getElementById(id);
 const listPane = el('issue-scroll');
 const detail = el('detail');
 const narrow = window.matchMedia('(max-width: 640px)');
-const archiveList = el('archive-issues');
-const archiveEditions = new Map();
+const timelineList = el('timeline-issues');
+const timelineEditions = new Map();
 const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'UTC' });
 const summaryDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'Asia/Shanghai' });
 const summaryTime = new Intl.DateTimeFormat('en-US', { timeStyle: 'short', hourCycle: 'h23', timeZone: 'Asia/Shanghai' });
@@ -29,8 +29,12 @@ const sessionAction = el('session-action');
 const sessionButton = el('open-session');
 const regenerateButton = el('regenerate-summary');
 const readButton = el('mark-read-state');
-const allFilter = el('filter-all');
-const unreadFilter = el('filter-unread');
+const viewButtons = { all: el('show-all'), unread: el('show-unread'), today: el('show-today') };
+const bulkReadTitles = {
+  all: 'Mark all loaded archive stories as read',
+  unread: 'Mark all loaded unread stories as read',
+  today: 'Mark all of today’s stories as read',
+};
 const bulkReadButton = el('mark-all-read');
 const undoReadButton = el('undo-mark-all-read');
 const issues = new Map();
@@ -42,12 +46,13 @@ let readSyncTimer;
 let readSyncRunning = false;
 let readSyncRequested = false;
 let today = utcDate();
-const feeds = {
-  archive: { scrollTop: 0, detailOpen: false, openedInUnread: new Set() },
-  today: { scrollTop: 0, detailOpen: false, openedInUnread: new Set() },
+const views = {
+  all: { scrollTop: 0, detailOpen: false },
+  unread: { scrollTop: 0, detailOpen: false },
+  today: { scrollTop: 0, detailOpen: false },
 };
-let feed = 'archive';
-let unreadOnly = false;
+const openedInUnread = new Set();
+let mode = 'all';
 let readBatch;
 let undoReadBatch;
 let view;
@@ -94,8 +99,8 @@ function isRead(id) {
   return readStates.get(id)?.read === true;
 }
 
-function matchesUnreadFilter(id, name) {
-  return !isRead(id) || feeds[name].openedInUnread.has(id);
+function matchesUnreadFilter(id) {
+  return !isRead(id) || openedInUnread.has(id);
 }
 
 function rememberRead(id, read, revision = ++readRevision) {
@@ -122,10 +127,18 @@ function liveKey(day = today) {
   return `live:${day}`;
 }
 
-function feedStories(name) {
-  if (name === 'archive') return recentDates(today).slice(1).flatMap((date) => issues.get(date)?.stories ?? []);
-  const issue = issues.get(liveKey());
-  return issue?.date === today ? issue.stories : [];
+function storyDates(source) {
+  if (source === 'today') return [null];
+  const archive = recentDates(today).slice(1);
+  return source === 'unread' ? [null, ...archive] : archive;
+}
+
+function unreadStoryIds(source) {
+  const stories = storyDates(source).flatMap((date) => {
+    const issue = issues.get(date ?? liveKey());
+    return issue?.date === (date ?? today) ? issue.stories : [];
+  });
+  return [...new Set(stories.map(({ id }) => id).filter((id) => !isRead(id)))];
 }
 
 function rememberIssue(key, issue, revision) {
@@ -219,7 +232,7 @@ function issueBody(container, date) {
   action.addEventListener('click', () => {
     const issue = issues.get(liveKey());
     if (!date && !issueErrors.has(liveKey()) && issue && issue.date !== issue.requestedDate) {
-      openArchiveDate(issue.date);
+      openTimelineDate(issue.date);
     } else {
       loadDate(date);
     }
@@ -239,14 +252,14 @@ function renderIssueBody(body, issue, error, fallback) {
   const errorMessage = hasStories ? 'Could not refresh. Showing saved stories.' : 'Could not load the Hacker News issue. Try again.';
   setText(body.message, error ? errorMessage : message);
   body.action.hidden = !error && !fallback;
-  if (!body.action.hidden) setText(body.action, error ? 'Retry' : `Open ${displayDate(fallback)} in Archive`);
+  if (!body.action.hidden) setText(body.action, error ? 'Retry' : `Open ${displayDate(fallback)} in All`);
   if (body.displayed !== displayed) {
     renderStories(body.stories, displayed, body.date);
     body.displayed = displayed;
   }
 }
 
-function addArchiveEdition(date) {
+function addTimelineEdition(date) {
   const section = node('section', 'edition');
   const heading = node('h2', 'edition-heading');
   const toggle = node('button', 'edition-toggle');
@@ -256,10 +269,11 @@ function addArchiveEdition(date) {
   const chevron = node('span', 'edition-chevron');
   const container = node('div', 'edition-body');
   toggle.type = 'button';
-  container.id = `edition-${date}`;
+  container.id = `edition-${date ?? 'today'}`;
   toggle.setAttribute('aria-controls', container.id);
   chevron.setAttribute('aria-hidden', 'true');
-  label.append(node('span', 'edition-date', displayDate(date)), node('span', 'muted', weekday.format(new Date(date))));
+  label.append(node('span', 'edition-date', date ? displayDate(date) : 'Today'));
+  if (date) label.append(node('span', 'muted', weekday.format(new Date(date))));
   indicator.append(status, statusDot());
   toggle.append(chevron, label, indicator);
   heading.append(toggle);
@@ -271,47 +285,49 @@ function addArchiveEdition(date) {
       scrollToEdition(edition);
       return;
     }
-    edition[unreadOnly ? 'unreadManual' : 'manual'] = container.hidden;
-    renderArchive();
+    edition[mode === 'unread' ? 'unreadManual' : 'manual'] = container.hidden;
+    renderFeeds();
     if (!container.hidden) revealEdition(edition);
   });
-  archiveEditions.set(date, edition);
+  timelineEditions.set(date, edition);
   return edition;
 }
 
-function renderArchive() {
-  const dates = recentDates(today).slice(1);
-  const unreadByDate = dates.map((date) => issues.get(date)?.stories.some((story) => !isRead(story.id)));
-  const allRead = unreadByDate.every((unread) => unread === false);
-  const matchesByDate = unreadOnly
-    ? dates.map((date) => issues.get(date)?.stories.some(({ id }) => matchesUnreadFilter(id, 'archive')))
-    : unreadByDate;
-  const visible = dates.map((date, index) => !unreadOnly || matchesByDate[index] !== false || issueErrors.has(date));
-  const visibleCount = visible.filter(Boolean).length;
-  archiveList.style.setProperty('--edition-count', visibleCount);
-  for (const [date, edition] of archiveEditions) {
+function renderTimeline(fallback) {
+  const unreadOnly = mode === 'unread';
+  const dates = storyDates(unreadOnly ? 'unread' : 'all');
+  const entries = dates.map((date) => {
+    const key = date ?? liveKey();
+    const issue = issues.get(key);
+    const stories = !date && fallback ? [] : issue?.stories;
+    const error = issueErrors.has(key);
+    const unread = stories?.some(({ id }) => !isRead(id));
+    const matches = stories?.some(({ id }) => matchesUnreadFilter(id));
+    return { date, issue, error, unread, matches, visible: !unreadOnly || matches !== false || error };
+  });
+  const allRead = entries.every(({ unread }) => unread === false);
+  const visibleCount = entries.filter(({ visible }) => visible).length;
+  timelineList.style.setProperty('--edition-count', visibleCount);
+  for (const [date, edition] of timelineEditions) {
     if (dates.includes(date)) continue;
     edition.section.remove();
-    archiveEditions.delete(date);
+    timelineEditions.delete(date);
   }
   let visibleIndex = 0;
-  for (const [index, date] of dates.entries()) {
-    const edition = archiveEditions.get(date) ?? addArchiveEdition(date);
-    if (archiveList.children[index] !== edition.section) {
-      archiveList.insertBefore(edition.section, archiveList.children[index] ?? null);
+  for (const [index, { date, issue, error, unread, matches, visible }] of entries.entries()) {
+    const edition = timelineEditions.get(date) ?? addTimelineEdition(date);
+    if (timelineList.children[index] !== edition.section) {
+      timelineList.insertBefore(edition.section, timelineList.children[index] ?? null);
     }
-    edition.section.hidden = !visible[index];
-    if (visible[index]) edition.section.style.setProperty('--edition-index', visibleIndex++);
-    const issue = issues.get(date);
-    const error = issueErrors.has(date);
-    const unread = unreadByDate[index];
-    const open = unreadOnly ? edition.unreadManual ?? (matchesByDate[index] || error)
-      : edition.manual ?? (unread || feeds.archive.current?.date === date || (allRead && index === 0));
+    edition.section.hidden = !visible;
+    if (visible) edition.section.style.setProperty('--edition-index', visibleIndex++);
+    const open = unreadOnly ? edition.unreadManual ?? (matches === true || error)
+      : edition.manual ?? (unread === true || views.all.current?.date === date || (allRead && index === 0));
     edition.toggle.setAttribute('aria-expanded', String(open));
     edition.container.hidden = !open;
     setText(edition.status, issue ? '' : error ? 'Unavailable' : 'Loading…');
     updateDot(edition.toggle, unread);
-    renderIssueBody(edition.body, issue, error);
+    renderIssueBody(edition.body, issue, error, date ? undefined : fallback);
   }
   return visibleCount === 0;
 }
@@ -332,32 +348,30 @@ function revealEdition(edition) {
 
 const todayBody = issueBody(el('today-issue'));
 function renderFeeds() {
-  const archiveEmpty = renderArchive();
   const key = liveKey();
   const issue = issues.get(key);
   const error = issueErrors.has(key);
-  renderIssueBody(todayBody, issue, error, issue && issue.requestedDate !== issue.date ? issue.date : undefined);
+  const fallback = issue && issue.requestedDate !== issue.date ? issue.date : undefined;
+  const timelineEmpty = renderTimeline(fallback);
+  renderIssueBody(todayBody, issue, error, fallback);
   el('today-live-note').hidden = !todayBody.displayed;
-  const todayEmpty = unreadOnly && !error && todayBody.displayed?.stories.length > 0 &&
-    !todayBody.displayed.stories.some(({ id }) => matchesUnreadFilter(id, 'today'));
-  const empty = feed === 'archive' ? archiveEmpty : todayEmpty;
-  el('archive-feed').hidden = feed !== 'archive' || archiveEmpty;
-  el('today-feed').hidden = feed !== 'today' || todayEmpty;
-  el('unread-empty').hidden = !empty;
-  if (empty) text('unread-empty-message', `No unread stories in ${feedLabel(feed)}.`);
+  el('timeline-feed').hidden = mode === 'today' || timelineEmpty;
+  el('today-feed').hidden = mode !== 'today';
+  el('unread-empty').hidden = mode !== 'unread' || !timelineEmpty;
   updateRows();
   renderReadingControls();
 }
 
 function updateRows() {
+  const timelineMode = mode === 'unread' ? 'unread' : 'all';
   for (const [body, name] of [
     [todayBody, 'today'],
-    ...[...archiveEditions.values()].map(({ body }) => [body, 'archive']),
+    ...[...timelineEditions.values()].map(({ body }) => [body, timelineMode]),
   ]) {
-    const { current } = feeds[name];
+    const { current } = views[name];
     for (const button of body.stories.querySelectorAll('.story')) {
       const id = Number(button.dataset.storyId);
-      button.parentElement.hidden = unreadOnly && !matchesUnreadFilter(id, name);
+      button.parentElement.hidden = name === 'unread' && !matchesUnreadFilter(id);
       button.setAttribute('aria-pressed', String(current?.story.id === id && current.date === body.date));
       updateDot(button, !isRead(id));
     }
@@ -389,15 +403,12 @@ async function changeRead(current, read) {
   }
 }
 
-function feedLabel(name) {
-  return name === 'archive' ? 'Archive' : 'Today';
-}
-
 function renderReadingControls() {
-  allFilter.setAttribute('aria-pressed', String(!unreadOnly));
-  unreadFilter.setAttribute('aria-pressed', String(unreadOnly));
-  bulkReadButton.title = `Mark all stories in ${feedLabel(feed)} as read`;
-  bulkReadButton.disabled = Boolean(readBatch) || !feedStories(feed).some(({ id }) => !isRead(id));
+  for (const [name, button] of Object.entries(viewButtons)) {
+    button.setAttribute('aria-pressed', String(name === mode));
+  }
+  bulkReadButton.title = bulkReadTitles[mode];
+  bulkReadButton.disabled = Boolean(readBatch) || unreadStoryIds(mode).length === 0;
   undoReadButton.hidden = !undoReadBatch?.ids.size;
   undoReadButton.disabled = Boolean(readBatch);
 }
@@ -414,23 +425,10 @@ function forgetBulkUndo(id) {
   if (!readBatch) showBulkFeedback('');
 }
 
-function showReadFilter(unread) {
-  if (unreadOnly === unread) return;
-  unreadOnly = unread;
-  if (unread) {
-    for (const state of Object.values(feeds)) state.openedInUnread.clear();
-    for (const edition of archiveEditions.values()) edition.unreadManual = undefined;
-  }
-  if (!undoReadBatch && !readBatch) showBulkFeedback('');
-  listPane.scrollTop = 0;
-  renderFeeds();
-}
-
 async function changeReadBatch(ids, read, source) {
   if (readBatch || !ids.length) return;
   const trigger = read ? bulkReadButton : undoReadButton;
   const hadFocus = document.activeElement === trigger;
-  const switchToAll = read && unreadOnly;
   const batch = { touched: new Set() };
   readBatch = batch;
   renderReadingControls();
@@ -440,14 +438,13 @@ async function changeReadBatch(ids, read, source) {
     const revision = ++readRevision;
     for (const id of ids) rememberRead(id, read, revision);
     const undoIds = read ? changedIds.filter((id) => !batch.touched.has(id)) : [];
-    undoReadBatch = undoIds.length ? { feed: source, ids: new Set(undoIds) } : undefined;
-    if (switchToAll && feed === source && unreadOnly) {
-      unreadOnly = false;
-      listPane.scrollTop = 0;
+    undoReadBatch = undoIds.length ? { mode: source, ids: new Set(undoIds) } : undefined;
+    if (read && source === 'unread') {
+      for (const id of openedInUnread) if (isRead(id)) openedInUnread.delete(id);
     }
     const count = `${changedIds.length} ${changedIds.length === 1 ? 'story' : 'stories'}`;
     const action = read ? 'marked as read' : 'restored to unread';
-    showBulkFeedback(`${count} ${action} · ${feedLabel(source)}`);
+    showBulkFeedback(`${count} ${action} · ${viewButtons[source].textContent}`);
   } catch (error) {
     showBulkFeedback(error.message);
   } finally {
@@ -456,7 +453,7 @@ async function changeReadBatch(ids, read, source) {
     scheduleReadSync();
     if (hadFocus && (document.activeElement === document.body || document.activeElement === trigger)) {
       const target = !undoReadButton.hidden ? undoReadButton
-        : bulkReadButton.disabled ? (unreadOnly ? unreadFilter : allFilter) : bulkReadButton;
+        : bulkReadButton.disabled ? viewButtons[mode] : bulkReadButton;
       if (target.getClientRects().length) target.focus({ preventScroll: true });
     }
   }
@@ -479,7 +476,7 @@ function showStory(current) {
   }
   messages.replaceChildren(...(current?.messageNodes ?? []));
   view = current;
-  el('workspace').toggleAttribute('data-detail-open', feeds[feed].detailOpen && Boolean(current));
+  el('workspace').toggleAttribute('data-detail-open', views[mode].detailOpen && Boolean(current));
   el('welcome').hidden = Boolean(current);
   detail.hidden = !current;
   if (!current) return;
@@ -497,27 +494,30 @@ function showStory(current) {
   schedulePoll(current, current.opened);
 }
 
-function showFeed(next) {
-  if (feed === next) return;
-  if (!narrow.matches || !feeds[feed].detailOpen) feeds[feed].scrollTop = listPane.scrollTop;
-  if (view && (!narrow.matches || feeds[feed].detailOpen)) view.scrollTop = detail.scrollTop;
-  feed = next;
-  for (const name of Object.keys(feeds)) {
-    el(`show-${name}`).setAttribute('aria-pressed', String(name === feed));
+function showMode(next) {
+  if (mode === next) return;
+  const previous = views[mode];
+  if (!narrow.matches || !previous.detailOpen) previous.scrollTop = listPane.scrollTop;
+  if (view && (!narrow.matches || previous.detailOpen)) view.scrollTop = detail.scrollTop;
+  mode = next;
+  if (mode === 'unread') {
+    openedInUnread.clear();
+    for (const edition of timelineEditions.values()) edition.unreadManual = undefined;
   }
   if (!undoReadBatch && !readBatch) showBulkFeedback('');
-  const state = feeds[feed];
+  const state = views[mode];
+  if (narrow.matches) state.detailOpen = false;
   showStory(state.current);
   renderFeeds();
   listPane.scrollTop = state.scrollTop;
 }
 
-function openArchiveDate(date) {
-  const edition = archiveEditions.get(date);
+function openTimelineDate(date) {
+  const edition = timelineEditions.get(date);
   if (edition) edition.manual = true;
-  feeds.archive.detailOpen = false;
-  unreadOnly = false;
-  showFeed('archive');
+  views.all.detailOpen = false;
+  if (mode === 'all') renderFeeds();
+  else showMode('all');
   if (edition) {
     edition.toggle.focus({ preventScroll: true });
     revealEdition(edition);
@@ -825,8 +825,8 @@ async function updateConversation(current, tool, args = {}) {
 function openStory(story, date) {
   if (!undoReadBatch && !readBatch) showBulkFeedback('');
   forgetBulkUndo(story.id);
-  const state = feeds[feed];
-  if (unreadOnly && !isRead(story.id)) state.openedInUnread.add(story.id);
+  const state = views[mode];
+  if (mode === 'unread' && !isRead(story.id)) openedInUnread.add(story.id);
   if (!state.detailOpen && narrow.matches) state.scrollTop = listPane.scrollTop;
   state.detailOpen = true;
   if (view?.story.id === story.id) {
@@ -847,33 +847,32 @@ function openStory(story, date) {
   if (narrow.matches) storyTitle.focus({ preventScroll: true });
 }
 
-el('show-archive').addEventListener('click', () => showFeed('archive'));
-el('show-today').addEventListener('click', () => showFeed('today'));
-allFilter.addEventListener('click', () => showReadFilter(false));
-unreadFilter.addEventListener('click', () => showReadFilter(true));
+for (const [name, button] of Object.entries(viewButtons)) {
+  button.addEventListener('click', () => showMode(name));
+}
 el('show-all-stories').addEventListener('click', () => {
-  showReadFilter(false);
-  allFilter.focus({ preventScroll: true });
+  showMode('all');
+  viewButtons.all.focus({ preventScroll: true });
 });
 bulkReadButton.addEventListener('click', () => {
-  const ids = new Set(feedStories(feed).map(({ id }) => id));
-  changeReadBatch([...ids], true, feed);
+  changeReadBatch(unreadStoryIds(mode), true, mode);
 });
 undoReadButton.addEventListener('click', () => {
-  if (undoReadBatch) changeReadBatch([...undoReadBatch.ids], false, undoReadBatch.feed);
+  if (undoReadBatch) changeReadBatch([...undoReadBatch.ids], false, undoReadBatch.mode);
 });
 el('back-to-stories').addEventListener('click', () => {
   if (!view) return;
   closeStoryActions();
   view.scrollTop = detail.scrollTop;
-  feeds[feed].detailOpen = false;
+  const state = views[mode];
+  state.detailOpen = false;
   el('workspace').removeAttribute('data-detail-open');
-  listPane.scrollTop = feeds[feed].scrollTop;
-  const edition = archiveEditions.get(view.date);
-  const body = feed === 'archive' ? edition?.body : todayBody;
+  listPane.scrollTop = state.scrollTop;
+  const edition = timelineEditions.get(view.date);
+  const body = mode === 'today' ? todayBody : edition?.body;
   const selected = body?.stories.querySelector('.story[aria-pressed="true"]');
   const target = [selected, edition?.toggle, el('show-all-stories')].find((element) => element?.getClientRects().length)
-    ?? (unreadOnly ? unreadFilter : el(`show-${feed}`));
+    ?? viewButtons[mode];
   target.focus({ preventScroll: true });
 });
 storyActionsToggle.addEventListener('click', () => {
@@ -960,7 +959,7 @@ function scheduleReadSync() {
 async function syncReadState() {
   if (document.hidden) return;
   readSyncRunning = true;
-  const ids = new Set([view?.story.id, feeds.archive.current?.story.id, feeds.today.current?.story.id].filter(Boolean));
+  const ids = new Set(Object.values(views).map(({ current }) => current?.story.id).filter(Boolean));
   for (const key of [liveKey(), ...recentDates(today).slice(1)]) {
     for (const { id } of issues.get(key)?.stories ?? []) ids.add(id);
   }
@@ -998,7 +997,6 @@ app.connect().then(async () => {
   setTheme(app.getHostContext());
   await loadCachedIssues();
   el('reader-status').hidden = true;
-  el('reading-toolbar').hidden = false;
   loadDate(null);
   prefetchDates({ refreshCached: true });
   setInterval(refreshLive, 60_000);

@@ -23,7 +23,7 @@
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; }
-body, h1, h2, h3, p { margin: 0; }
+body, h2, h3, p { margin: 0; }
 :root, body { overflow: hidden; }
 [hidden] { display: none !important; }
 button { color: inherit; font: inherit; }
@@ -34,15 +34,13 @@ button:not(:disabled):hover { background: var(--hover); }
 a { color: var(--link); text-underline-offset: 3px; }
 .reader { height: 100dvh; display: flex; flex-direction: column; }
 .reader-header { --toolbar-gutter: 20px; position: relative; z-index: 2; flex: none; padding: 10px var(--toolbar-gutter); border-bottom: 1px solid var(--line); background: var(--list-background); }
-.header-line { display: flex; align-items: center; gap: 8px 24px; flex-wrap: wrap; }
-.brand { display: flex; align-items: center; gap: 8px; }
+.header-line { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; }
 .brand-icon { display: grid; flex: none; width: 22px; height: 22px; border-radius: 3px; overflow: hidden; }
 .brand-icon svg { width: 100%; height: 100%; }
-h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; letter-spacing: -.025em; }
 .feed-switch { display: inline-flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--hover); }
-.feed-switch button { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; padding: 3px 10px; border-color: transparent; border-radius: 7px; background: transparent; font-size: 13px; font-weight: var(--weight-regular); white-space: nowrap; }
-:is(.feed-switch, .reading-toolbar) button:not(:disabled):hover { background: var(--selected); }
-.feed-switch button[aria-pressed="true"] { background: var(--background); border-color: var(--line); box-shadow: 0 1px 2px #0000000c; font-weight: var(--weight-semibold); }
+.feed-switch button { display: inline-flex; align-items: center; min-height: 26px; padding: 3px 9px; border-color: transparent; border-radius: 7px; background: transparent; font-size: 12px; font-weight: var(--weight-regular); white-space: nowrap; }
+.feed-switch button:not(:disabled):hover, #mark-all-read:not(:disabled):hover { background: var(--selected); }
+.feed-switch button[aria-pressed="true"], .feed-switch button[aria-pressed="true"]:hover { background: var(--background); border-color: var(--line); box-shadow: 0 1px 2px #0000000c; font-weight: var(--weight-semibold); }
 .muted { color: var(--muted); font-size: 12px; }
 #cloud-sync-status { margin-top: 6px; }
 .status-dot { visibility: hidden; flex: none; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
@@ -53,10 +51,7 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
 .issue-scroll, .detail { min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
 .list-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--line); background: var(--list-background); }
 .issue-scroll { flex: 1; container-type: size; }
-.reading-toolbar { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 4px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
-.reading-toolbar button { min-height: 26px; padding: 3px 9px; border-radius: 7px; font-size: 12px; }
-.reading-filter button[aria-pressed="true"]:hover { background: var(--background); }
-#mark-all-read { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+#mark-all-read { display: inline-flex; align-items: center; gap: 5px; margin-inline-start: auto; min-height: 26px; padding: 3px 9px; border-radius: 7px; font-size: 12px; white-space: nowrap; }
 #mark-all-read svg { flex: none; width: 16px; height: 16px; }
 .unread-empty { display: grid; justify-items: center; gap: 4px; padding: 36px 12px; text-align: center; }
 .unread-empty svg { width: 20px; height: 20px; margin-bottom: 3px; color: var(--muted); }
@@ -64,9 +59,9 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
 .unread-empty button { margin-top: 4px; font-size: 12px; }
 .bulk-read-feedback { position: absolute; z-index: 2; inset: auto 12px 12px auto; display: flex; align-items: center; gap: 6px; max-inline-size: min(42%, 390px); min-height: 42px; padding: 4px 10px; border: 1px solid var(--control-line); border-radius: 8px; background: var(--background); box-shadow: 0 3px 12px light-dark(#00000018, #0006); font-size: 12px; overflow-wrap: anywhere; }
 .bulk-read-feedback button { flex: none; padding-inline: 7px; font-size: 12px; }
-#archive-issues, .today-issue { padding-bottom: 28px; }
-#archive-issues { --edition-height: 26px; }
-/* The headings share the archive as their sticky containing block. */
+#timeline-issues, .today-issue { padding-bottom: 28px; }
+#timeline-issues { --edition-height: 26px; }
+/* The headings share the timeline as their sticky containing block. */
 .edition {
   display: contents;
   --edition-before: calc(var(--edition-index) * var(--edition-height));
@@ -247,8 +242,6 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
 @media (max-width: 640px) {
   .reader-header { --toolbar-gutter: 14px; }
   .detail { --reading-gutter: 16px; scroll-padding-block-start: 48px; }
-  .header-line { column-gap: 8px; }
-  .brand { flex-basis: 100%; }
   .workspace { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); }
   .list-pane { border-right: 0; }
   .bulk-read-feedback { position: static; grid-row: 2; justify-content: space-between; max-inline-size: none; border-width: 1px 0 0; border-radius: 0; background: var(--list-background); box-shadow: none; }
@@ -268,7 +261,7 @@ h1 { font-size: 17px; font-weight: var(--weight-semibold); line-height: 1.2; let
   .back-to-stories { display: inline-flex; align-items: center; gap: 4px; padding-inline-start: 0; }
 }
 @media (pointer: coarse) {
-  .story, .feed-switch button, .reading-toolbar button, .story-action, .quiet-action, .back-to-stories, .notice button, .unread-empty button { min-height: 44px; }
+  .story, .feed-switch button, #mark-all-read, .story-action, .quiet-action, .back-to-stories, .notice button, .unread-empty button { min-height: 44px; }
   .story-actions-toggle { width: 44px; }
 }
 @container (height < calc(7 * 26px)) {
