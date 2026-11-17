@@ -6,8 +6,10 @@ import remend from 'remend';
 import { createSmoothStream, createSourceSync } from 'smooth-stream-text';
 import { displayDate, moveDate, recentDates, utcDate } from '../dates.mjs';
 import { maxQueryIds } from '../read-sync-protocol.mjs';
+import { mountTooltips } from './tooltip.mjs';
 
 const app = createApp();
+const setTooltip = mountTooltips(document.querySelector('.reader'));
 const replyMarkdown = new MarkdownIt({ html: true, linkify: true }).use(cjkFriendly);
 const el = (id) => document.getElementById(id);
 const listPane = el('issue-scroll');
@@ -440,7 +442,7 @@ function renderStoryActions() {
   storyActions.hidden = !open;
   storyActionsToggle.hidden = !available;
   storyActionsToggle.setAttribute('aria-expanded', String(open));
-  storyActionsToggle.title = open ? 'Hide story actions' : 'Show story actions';
+  setTooltip(storyActionsToggle, open ? 'Hide story actions' : 'Show story actions');
 }
 
 function closeStoryActionsPopup(restoreFocus = false) {
@@ -531,6 +533,7 @@ function renderMarkdown(body, markdown) {
     RETURN_DOM_FRAGMENT: true,
     ALLOWED_TAGS: ['a', 'p', 'br', 'strong', 'em', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'table', 'thead', 'tbody', 'tr', 'th', 'td'],
     ALLOWED_ATTR: ['href'],
+    FORBID_ATTR: ['data-tooltip'],
   });
   for (const link of fragment.querySelectorAll('a')) {
     if (!/^https?:\/\//i.test(link.getAttribute('href') ?? '')) link.removeAttribute('href');
@@ -622,7 +625,7 @@ function renderConversation(current) {
         : !current.threadId ? 'No Codex session is available for this story.' : '';
   sessionButton.disabled = Boolean(sessionUnavailable);
   regenerateButton.disabled = !latest || Boolean(running || current.pending || current.openingSession || current.connectionError);
-  sessionAction.title = sessionUnavailable;
+  setTooltip(sessionAction, sessionUnavailable);
   if (sessionUnavailable) sessionButton.setAttribute('aria-description', sessionUnavailable);
   else sessionButton.removeAttribute('aria-description');
   renderReadButton(current);

@@ -16,12 +16,11 @@
             <button id="show-unread" type="button" aria-controls="issue-scroll" aria-pressed="false">Unread</button>
             <button id="show-today" type="button" aria-controls="issue-scroll" aria-pressed="false">Today</button>
           </nav>
-          <button id="mark-all-read" type="button" class="quiet-action toolbar-action" aria-labelledby="mark-all-tooltip" disabled>
+          <button id="mark-all-read" type="button" class="quiet-action toolbar-action" aria-label="Mark all as read" data-tooltip="Mark all as read" disabled>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 12 4 4 9-9m-4 8 1 1 8-8"/></svg>
-            <span id="mark-all-tooltip" class="toolbar-tooltip">Mark all as read</span>
           </button>
         </div>
-        <button id="toggle-story-actions" class="quiet-action toolbar-action" type="button" aria-label="Story actions" title="Show story actions" aria-controls="story-actions" aria-expanded="false" hidden>
+        <button id="toggle-story-actions" class="quiet-action toolbar-action" type="button" aria-label="Story actions" data-tooltip="Show story actions" aria-controls="story-actions" aria-expanded="false" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2.75"/><circle cx="6" cy="17" r="2.75"/><path d="M13 7h8m-8 10h8"/></svg>
         </button>
       </div>
@@ -58,10 +57,10 @@
           <div id="story-controls" class="story-controls">
             <button id="back-to-stories" class="back-to-stories" type="button"><span aria-hidden="true">←</span> Back to stories</button>
             <aside id="story-actions" class="story-actions" aria-label="Story actions" hidden>
-              <div id="session-action">
+              <div id="session-action" data-tooltip="">
                 <button id="open-session" class="story-action" type="button" disabled>Open Codex session</button>
               </div>
-              <button id="regenerate-summary" class="story-action" type="button" title="Start a new Codex session" aria-description="Starts a new Codex session" disabled>Regenerate summary</button>
+              <button id="regenerate-summary" class="story-action" type="button" data-tooltip="Start a new Codex session" aria-description="Starts a new Codex session" disabled>Regenerate summary</button>
               <button id="mark-read-state" class="story-action" type="button" disabled>Mark as unread</button>
               <div class="story-action-links">
                 <a id="original" class="story-action" target="_blank" rel="noopener noreferrer">Original article</a>
@@ -76,7 +75,7 @@
               <span id="summary-generated" class="summary-generated" hidden>
                 <span class="summary-generated-separator" aria-hidden="true">·</span>
                 <span>Summary generated</span>
-                <time id="summary-generated-at" title="UTC+8"></time>
+                <time id="summary-generated-at" data-tooltip="UTC+8" aria-description="UTC+8" tabindex="0"></time>
               </span>
             </p>
           </header>

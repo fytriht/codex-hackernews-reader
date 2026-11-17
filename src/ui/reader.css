@@ -62,22 +62,24 @@ a { color: var(--link); text-underline-offset: 3px; }
 }
 .toolbar-action:not(:disabled):hover, .toolbar-action[aria-expanded="true"] { background: var(--selected); }
 .toolbar-action svg { flex: none; inline-size: 16px; block-size: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-#mark-all-read { position: relative; }
-.toolbar-tooltip {
-  position: absolute;
-  inset-block-start: calc(100% + 6px);
-  inset-inline-end: 0;
-  visibility: hidden;
-  padding: 3px 8px;
-  border: 1px solid var(--control-line);
-  border-radius: 6px;
-  background: var(--background);
-  color: var(--text);
-  font-size: 12px;
-  white-space: nowrap;
+.tooltip {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 10;
+  inline-size: max-content;
+  max-inline-size: min(240px, calc(100% - 16px));
+  padding: 5px 12px;
+  border: 1px solid #ffffff20;
+  border-radius: 12px;
+  background: #101010;
+  box-shadow: 0 5px 12px #0003;
+  color: #fff;
+  font-size: 13px;
+  line-height: 18px;
+  text-align: center;
+  overflow-wrap: anywhere;
   pointer-events: none;
 }
-#mark-all-read:is(:hover, :focus-visible) .toolbar-tooltip { visibility: visible; }
 .unread-empty { display: grid; justify-items: center; gap: 4px; padding: 36px 12px; text-align: center; }
 .unread-empty svg { width: 20px; height: 20px; margin-bottom: 3px; color: var(--muted); }
 .unread-empty p:first-of-type { font-size: 13px; font-weight: var(--weight-medium); }
