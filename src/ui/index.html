@@ -20,9 +20,12 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 12 4 4 9-9m-4 8 1 1 8-8"/></svg>
           </button>
         </div>
-        <button id="toggle-story-actions" class="quiet-action toolbar-action" type="button" aria-label="Story actions" data-tooltip="Show story actions" aria-controls="story-actions" aria-expanded="false" hidden>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2.75"/><circle cx="6" cy="17" r="2.75"/><path d="M13 7h8m-8 10h8"/></svg>
-        </button>
+        <div id="story-toolbar" class="story-toolbar" hidden>
+          <h2 id="story-title" tabindex="0" data-tooltip=""></h2>
+          <button id="toggle-story-actions" class="quiet-action toolbar-action" type="button" aria-label="Story actions" data-tooltip="Show story actions" aria-controls="story-actions" aria-expanded="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2.75"/><circle cx="6" cy="17" r="2.75"/><path d="M13 7h8m-8 10h8"/></svg>
+          </button>
+        </div>
       </div>
       <p id="cloud-sync-status" class="muted" role="status" hidden></p>
     </header>
@@ -68,17 +71,6 @@
               </div>
             </aside>
           </div>
-          <header class="story-header">
-            <h2 id="story-title" tabindex="-1"></h2>
-            <p class="story-meta">
-              <span id="story-meta"></span>
-              <span id="summary-generated" class="summary-generated" hidden>
-                <span class="summary-generated-separator" aria-hidden="true">·</span>
-                <span>Summary generated</span>
-                <time id="summary-generated-at" data-tooltip="UTC+8" aria-description="UTC+8" tabindex="0"></time>
-              </span>
-            </p>
-          </header>
           <section class="summary-content" aria-label="Story summary">
             <p id="read-status" class="inline-feedback" role="status"></p>
             <p id="summary-status" class="summary-status" role="status"></p>

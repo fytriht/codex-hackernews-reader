@@ -21,12 +21,11 @@ const editionDate = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 
 const summaryDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'Asia/Shanghai' });
 const summaryTime = new Intl.DateTimeFormat('en-US', { timeStyle: 'short', hourCycle: 'h23', timeZone: 'Asia/Shanghai' });
 const messages = el('messages');
+const storyToolbar = el('story-toolbar');
 const storyTitle = el('story-title');
 const storyControls = el('story-controls');
 const storyActions = el('story-actions');
 const storyActionsToggle = el('toggle-story-actions');
-const summaryGenerated = el('summary-generated');
-const summaryGeneratedAt = el('summary-generated-at');
 const sessionAction = el('session-action');
 const sessionButton = el('open-session');
 const regenerateButton = el('regenerate-summary');
@@ -440,7 +439,7 @@ function renderStoryActions() {
   if (!available || docked) storyActionsPopupOpen = false;
   const open = available && (docked ? storyActionsEnabled : storyActionsPopupOpen);
   storyActions.hidden = !open;
-  storyActionsToggle.hidden = !available;
+  storyToolbar.hidden = !available;
   storyActionsToggle.setAttribute('aria-expanded', String(open));
   setTooltip(storyActionsToggle, open ? 'Hide story actions' : 'Show story actions');
 }
@@ -467,12 +466,14 @@ function showStory(current) {
   el('welcome').hidden = Boolean(current);
   detail.hidden = !current;
   renderStoryActions();
-  if (!current) return;
+  if (!current) {
+    renderSummaryTime();
+    return;
+  }
 
   current.messageNodes = undefined;
   const { story } = current;
   setText(storyTitle, story.title);
-  text('story-meta', `${story.site} · ${commentCount(story.comments)}`);
   text('read-status', '');
   el('original').href = story.url;
   el('original').hidden = story.url === story.discussionUrl;
@@ -588,16 +589,15 @@ function renderReplyPart(rendered, part, markdown, done, animate) {
 }
 
 function renderSummaryTime(current) {
-  const { id, completedAt } = current.turns.findLast((turn) => turn.kind === 'summary') ?? {};
+  const { id, completedAt } = current?.turns.findLast((turn) => turn.kind === 'summary') ?? {};
   const hasTimestamp = Number.isFinite(completedAt) &&
     [...current.parts.values()].some((part) => part.runId === id && part.text.trim());
-  summaryGenerated.hidden = !hasTimestamp;
-  if (!hasTimestamp) return;
-  const date = new Date(completedAt);
-  const iso = date.toISOString();
-  if (summaryGeneratedAt.dateTime === iso) return;
-  summaryGeneratedAt.dateTime = iso;
-  setText(summaryGeneratedAt, `${summaryDate.format(date)} at ${summaryTime.format(date)}`);
+  const timestamp = hasTimestamp
+    ? `Summary generated ${summaryDate.format(completedAt)} at ${summaryTime.format(completedAt)} (UTC+8)`
+    : '';
+  setTooltip(storyTitle, timestamp);
+  if (timestamp) storyTitle.setAttribute('aria-description', timestamp);
+  else storyTitle.removeAttribute('aria-description');
 }
 
 function renderConversation(current) {
@@ -888,7 +888,7 @@ for (const type of ['pointerdown', 'focusin']) {
 new ResizeObserver(() => {
   const focusInActions = storyActions.contains(document.activeElement);
   renderStoryActions();
-  if (focusInActions && storyActions.hidden && !storyActionsToggle.hidden) {
+  if (focusInActions && storyActions.hidden && !storyToolbar.hidden) {
     storyActionsToggle.focus({ preventScroll: true });
   }
 }).observe(detail);
