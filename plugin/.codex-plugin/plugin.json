@@ -13,7 +13,7 @@
     "capabilities": [
       "Read"
     ],
-    "brandColor": "#FF6600",
+    "brandColor": "#808080",
     "composerIcon": "./assets/hn.svg",
     "logo": "./assets/hn.svg"
   }
