@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { preloadLimit } from './preload.mjs';
 import { defaultPrompt, defaultSystemPrompt, effectiveSummaryPrompt, isSummaryPrompt, isSystemPrompt, renderSummaryPrompt } from './summary-prompt.mjs';
 
 export const defaultSummaryModel = 'gpt-6.1-terra';
@@ -63,6 +64,7 @@ export class ReaderStore {
       if (!columns.some(({ name }) => name === 'duration_ms')) this.db.exec('ALTER TABLE runs ADD COLUMN duration_ms INTEGER');
       if (!columns.some(({ name }) => name === 'starts_session')) this.db.exec('ALTER TABLE runs ADD COLUMN starts_session INTEGER NOT NULL DEFAULT 0');
       if (!columns.some(({ name }) => name === 'stop_requested')) this.db.exec('ALTER TABLE runs ADD COLUMN stop_requested INTEGER NOT NULL DEFAULT 0');
+      if (!columns.some(({ name }) => name === 'background')) this.db.exec('ALTER TABLE runs ADD COLUMN background INTEGER NOT NULL DEFAULT 0');
     });
   }
 
@@ -306,20 +308,50 @@ export class ReaderStore {
     return this.db.prepare('SELECT * FROM runs WHERE story_id = ? AND rowid >= ? ORDER BY rowid').all(id, start);
   }
 
-  insertRun(id, kind, prompt, owner, requestId = randomUUID(), startsSession = false) {
+  insertRun(id, kind, prompt, owner, { requestId = randomUUID(), startsSession = false, background = false } = {}) {
     const startedAt = Date.now();
-    this.db.prepare(`INSERT INTO runs (id, story_id, kind, prompt, status, owner, lease_until, started_at, starts_session)
-      VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?)`).run(requestId, id, kind, prompt, owner, startedAt + leaseMs, startedAt, Number(startsSession));
+    this.db.prepare(`INSERT INTO runs (id, story_id, kind, prompt, status, owner, lease_until, started_at, starts_session, background)
+      VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?, ?)`).run(requestId, id, kind, prompt, owner, startedAt + leaseMs, startedAt, Number(startsSession), Number(background));
     return this.latestRun(id);
+  }
+
+  firstSummary(story, owner, account, template, background = false) {
+    const prompt = renderSummaryPrompt(template ?? this.prompt(account), story);
+    return this.insertRun(story.id, 'summary', prompt, owner, { background });
+  }
+
+  preloadCandidates(ids, account) {
+    const stories = [...new Set(ids)].map((id) => this.story(id));
+    const candidates = this.withReadState(stories, account).filter(({ id, read }) => !read && !this.latestRun(id));
+    const { count } = this.db.prepare("SELECT COUNT(*) AS count FROM runs WHERE status = 'running' AND background = 1").get();
+    const slots = Math.max(0, preloadLimit - count);
+    return { ready: candidates.slice(0, slots), deferred: candidates.slice(slots).map(({ id }) => id) };
+  }
+
+  reservePreloads(ids, owner, account, template) {
+    return this.transaction(() => {
+      const { ready, deferred } = this.preloadCandidates(ids, account);
+      const runs = ready.map((story) => this.firstSummary(story, owner, account, template, true));
+      return { runs, deferred };
+    });
+  }
+
+  expiredPreloads() {
+    return this.db.prepare("SELECT story_id FROM runs WHERE status = 'running' AND background = 1 AND lease_until < ?").all(Date.now());
   }
 
   open(id, owner, account = '', template) {
     return this.transaction(() => {
       const story = this.story(id);
       if (!this.withReadState([story], account)[0].read) this.writeRead(id, true, account);
-      if (this.latestRun(id)) return null;
-      const prompt = renderSummaryPrompt(template ?? this.prompt(account), story);
-      return this.insertRun(id, 'summary', prompt, owner);
+      const existing = this.latestRun(id);
+      if (existing) {
+        if (existing.background && existing.status === 'running') {
+          this.db.prepare('UPDATE runs SET background = 0 WHERE id = ?').run(existing.id);
+        }
+        return null;
+      }
+      return this.firstSummary(story, owner, account, template);
     });
   }
 
@@ -333,7 +365,7 @@ export class ReaderStore {
       const prompt = failed.kind === 'summary'
         ? renderSummaryPrompt(template ?? this.prompt(account), this.story(id))
         : failed.prompt;
-      return this.insertRun(id, failed.kind, prompt, owner, requestId);
+      return this.insertRun(id, failed.kind, prompt, owner, { requestId });
     });
   }
 
@@ -346,7 +378,7 @@ export class ReaderStore {
       if (!summary || latest.id !== previousId) throw new Error('This summary has changed. Reload the summary.');
       const prompt = renderSummaryPrompt(template ?? this.prompt(account), this.story(id));
       this.db.prepare('UPDATE stories SET thread_id = NULL, thread_error = NULL WHERE id = ?').run(id);
-      return this.insertRun(id, 'summary', prompt, owner, requestId, true);
+      return this.insertRun(id, 'summary', prompt, owner, { requestId, startsSession: true });
     });
   }
 

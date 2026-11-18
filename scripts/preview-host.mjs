@@ -1,4 +1,5 @@
 import { moveDate, utcDate } from '../src/dates.mjs';
+import { preloadLimit } from '../src/preload.mjs';
 import { defaultPrompt, defaultSystemPrompt, isSummaryPrompt, isSystemPrompt } from '../src/summary-prompt.mjs';
 
 const unreadDate = moveDate(utcDate(), -3);
@@ -26,6 +27,7 @@ const extraTodayStories = [
   ['Rendering a city map with standard browser APIs', 'example.com', 22],
   ['Making software easier to maintain', 'example.com', 63],
 ];
+const todayStories = [...sampleStories, ...extraTodayStories];
 const summary = [
   '**BUI 的目标是把 Blender 的界面体验做成可独立使用的库。**项目强调多语言支持和性能，讨论主要集中在基准测试、许可证和无障碍支持。',
   '## 项目原文',
@@ -43,13 +45,15 @@ const issueBase = (date) => Date.parse(date) / 86_400_000 * 100;
 const unreadBase = issueBase(unreadDate);
 
 function isRead(id) {
+  const todayBase = issueBase(utcDate());
+  if (id > todayBase && id <= todayBase + 3) return reads.get(id) ?? false;
   return reads.get(id) ?? (id <= unreadBase + 4 || id > unreadBase + sampleStories.length);
 }
 
 function listIssue(date = utcDate()) {
   const latest = utcDate();
   const base = issueBase(date);
-  const samples = date === latest ? [...sampleStories, ...extraTodayStories] : sampleStories;
+  const samples = date === latest ? todayStories : sampleStories;
   const stories = samples.map(([title, site, comments], index) => {
     const rank = index + 1;
     const id = base + rank;
@@ -64,32 +68,62 @@ function listIssue(date = utcDate()) {
 }
 
 function startSummary(storyId, id = crypto.randomUUID(), threadId = `preview-${storyId}-${id}`) {
+  const rank = storyId % 100;
+  const [title, site, comments] = todayStories[rank - 1];
+  const sample = rank === 1 ? summary : [
+    `## 原文\n《${title}》来自 [${site}](https://${site}/)。`,
+    `## Hacker News 讨论\n这篇帖子有 ${comments} 条评论。`,
+    '*这是本地预览的示例摘要。*',
+  ].join('\n\n');
   const previous = summaryRuns.get(storyId);
-  const text = previous && previous.threadId !== threadId ? `这是在新会话中重新生成的预览摘要。\n\n${summary}` : previous?.text ?? summary;
-  summaryRuns.set(storyId, { id, threadId, seq: ++sequence, startedAt: Date.now(), text });
+  const text = previous && previous.threadId !== threadId ? `这是在新会话中重新生成的预览摘要。\n\n${sample}` : previous?.text ?? sample;
+  const run = { id, threadId, seq: sequence, startedAt: Date.now(), text, background: false };
+  sequence += text.length + 2;
+  summaryRuns.set(storyId, run);
+  return run;
 }
 
 function conversation(storyId, after = 0) {
-  const { id, threadId, seq, startedAt, stopRequested, text } = summaryRuns.get(storyId);
+  const { id, threadId, seq, startedAt, stoppedAt, text } = summaryRuns.get(storyId);
   const end = startedAt + previewDurationMs;
-  const status = stopRequested ? 'interrupted' : Date.now() < end ? 'running' : 'completed';
+  const now = stoppedAt ?? Date.now();
+  const status = stoppedAt ? 'interrupted' : now < end ? 'running' : 'completed';
   const completed = status === 'completed';
+  const written = completed ? text.length : Math.floor((now - startedAt) * text.length / previewDurationMs);
+  const eventSeq = seq + written + Number(completed);
+  const chunk = completed ? text : text.slice(Math.max(0, after - seq), written);
+  const events = chunk && eventSeq > after
+    ? [{ seq: eventSeq, kind: completed ? 'final' : 'delta', runId: id, itemId: 'message', text: chunk }] : [];
   return {
-    cursor: completed ? Math.max(after, seq) : after,
+    cursor: events.at(-1)?.seq ?? after,
     threadId,
     turns: [{
-      id, kind: 'summary', status, startedAt, stopRequested, completedAt: completed ? end : null,
+      id, kind: 'summary', status, startedAt, stopRequested: Boolean(stoppedAt), completedAt: completed ? end : null,
     }],
-    events: completed && after < seq ? [{ seq, kind: 'final', runId: id, itemId: 'message', text }] : [],
+    events,
   };
 }
 
 const tools = {
   get_hn_cached_issues: () => ({ latest: utcDate(), issues: [] }),
   list_hn_issue: ({ date }) => listIssue(date),
+  preload_hn_stories({ storyIds }) {
+    let active = [...summaryRuns.values()].filter((run) => run.background && !run.stoppedAt && Date.now() < run.startedAt + previewDurationMs).length;
+    const deferred = [];
+    for (const id of new Set(storyIds)) {
+      if (isRead(id) || summaryRuns.has(id)) continue;
+      if (active >= preloadLimit) deferred.push(id);
+      else {
+        startSummary(id).background = true;
+        active++;
+      }
+    }
+    return { deferred };
+  },
   open_hn_story({ storyId }) {
     reads.set(storyId, true);
-    if (!summaryRuns.has(storyId)) startSummary(storyId);
+    const run = summaryRuns.get(storyId) ?? startSummary(storyId);
+    run.background = false;
     return conversation(storyId);
   },
   get_hn_conversation: ({ storyId, after }) => conversation(storyId, after),
@@ -102,7 +136,7 @@ const tools = {
   },
   stop_hn_summary({ storyId, runId }) {
     const latest = conversation(storyId).turns[0];
-    if (latest.id === runId && latest.status === 'running') summaryRuns.get(storyId).stopRequested = true;
+    if (latest.id === runId && latest.status === 'running') summaryRuns.get(storyId).stoppedAt = Date.now();
     return conversation(storyId);
   },
   retry_hn_turn({ storyId, failedId, requestId }) {

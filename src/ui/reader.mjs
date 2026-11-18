@@ -5,10 +5,12 @@ import MarkdownIt from 'markdown-it';
 import remend from 'remend';
 import { createSmoothStream, createSourceSync } from 'smooth-stream-text';
 import { displayDate, formatSummaryTime, moveDate, recentDates, utcDate } from '../dates.mjs';
+import { nextUnreadStories, StoryPreloader } from '../preload.mjs';
 import { maxQueryIds } from '../read-sync-protocol.mjs';
 import { mountTooltips } from './tooltip.mjs';
 
 const app = createApp();
+const preloader = new StoryPreloader((storyIds) => call('preload_hn_stories', { storyIds }));
 const setTooltip = mountTooltips(document.querySelector('.reader'));
 const replyMarkdown = new MarkdownIt({ html: true, linkify: true }).use(cjkFriendly);
 const el = (id) => document.getElementById(id);
@@ -141,13 +143,24 @@ function archiveDates() {
   return recentDates(today).slice(1);
 }
 
-function unreadStoryIds(source) {
-  const dates = source === 'today' ? [null] : archiveDates();
-  const stories = dates.flatMap((date) => {
-    const issue = issues.get(date ?? liveKey());
-    return issue?.date === (date ?? today) ? issue.stories : [];
+function editionsForView(source) {
+  const dates = source === 'today' ? [undefined] : archiveDates();
+  return dates.map((date) => {
+    const key = date ?? liveKey();
+    const issue = issues.get(key);
+    if (issue?.date === (date ?? today)) return { date, stories: issue.stories };
+    return { date, stories: issue || issueErrors.has(key) ? [] : undefined };
   });
+}
+
+function unreadStoryIds(source) {
+  const stories = editionsForView(source).flatMap(({ stories }) => stories ?? []);
   return [...new Set(stories.map(({ id }) => id).filter((id) => !isRead(id)))];
+}
+
+function updatePreloadWindow() {
+  const ids = document.hidden || readBatch ? [] : nextUnreadStories(editionsForView(mode), view, isRead);
+  preloader.setWindow(ids);
 }
 
 function rememberIssue(key, issue, revision) {
@@ -319,6 +332,7 @@ function renderFeeds() {
   el('unread-empty').hidden = mode !== 'unread' || hasGroups;
   updateRows();
   renderReadingControls();
+  updatePreloadWindow();
 }
 
 function updateRows() {
@@ -390,6 +404,7 @@ async function changeReadBatch(ids, read, source) {
   const hadFocus = document.activeElement === trigger;
   const batch = { touched: new Set() };
   readBatch = batch;
+  updatePreloadWindow();
   renderReadingControls();
   if (view) renderReadButton(view);
   try {
@@ -481,7 +496,7 @@ function showStory(current) {
   el('original').href = story.url;
   el('original').hidden = story.url === story.discussionUrl;
   el('discussion').href = story.discussionUrl;
-  renderConversation(current);
+  renderConversation(current, true);
   detail.scrollTop = current.scrollTop ?? 0;
   schedulePoll(current, current.opened);
 }
@@ -547,7 +562,7 @@ function applyConversation(current, data, reset = false) {
   current.progress = data.progress ?? [];
   current.error = data.error;
   current.checking = data.checking;
-  renderConversation(current);
+  renderConversation(current, reset);
 }
 
 function renderMarkdown(body, markdown) {
@@ -627,13 +642,13 @@ function renderSummaryTime() {
   updateSummaryTimeLabel();
 }
 
-function renderConversation(current) {
+function renderConversation(current, revealExisting = false) {
   if (current !== view) return;
   renderSummaryTime();
   const renderKey = JSON.stringify([current.cursor, current.turns, current.progress, current.checking]);
   if (current.renderKey !== renderKey) {
     current.renderKey = renderKey;
-    renderMessages(current);
+    renderMessages(current, revealExisting);
   }
   const latest = current.turns.at(-1);
   const rendered = current.rendered.get(latest?.id);
@@ -708,7 +723,7 @@ function renderActivity({ row, status, list }, turn, entries, { hasAnswer, hasPe
   if (follow) list.scrollTop = list.scrollHeight;
 }
 
-function renderMessages(current) {
+function renderMessages(current, revealExisting) {
   const outputs = new Map();
   for (const [key, part] of current.parts) {
     if (!outputs.has(part.runId)) outputs.set(part.runId, new Map());
@@ -766,6 +781,7 @@ function renderMessages(current) {
         rendered.parts.set(key, part);
       }
       renderReplyPart(rendered, part, output.text, done, animate);
+      if (revealExisting) part.stream?.flush();
     }
     const hasVisibleAnswer = [...rendered.parts.values()].some((part) => part.markdown.trim());
     const hasPendingAnswer = turn.status === 'completed' && [...(parts?.values() ?? [])].some(({ text }) => text.trim());
@@ -1026,6 +1042,7 @@ app.connect().then(async () => {
   setInterval(scheduleReadSync, 30_000);
   window.addEventListener('focus', scheduleReadSync);
   document.addEventListener('visibilitychange', scheduleReadSync);
+  document.addEventListener('visibilitychange', updatePreloadWindow);
   document.addEventListener('visibilitychange', renderSummaryTime);
   scheduleRollover();
 }).catch(() => text('reader-status', 'Could not connect. Reopen Hacker News Reader from the Codex sidebar.'));

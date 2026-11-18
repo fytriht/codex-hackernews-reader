@@ -9,6 +9,7 @@ import { z } from 'zod';
 import packageInfo from '../package.json' with { type: 'json' };
 import { CodexClient } from './codex.mjs';
 import { ReaderConversations } from './conversations.mjs';
+import { preloadLimit } from './preload.mjs';
 import { isDate, recentDates, utcDate } from './dates.mjs';
 import { archiveUrl, fetchArchive, issueStoryLimit, loadIssue } from './hn.mjs';
 import { ReaderStore } from './store.mjs';
@@ -130,6 +131,10 @@ server.registerTool('list_hn_issue', {
 });
 
 const generate = { readOnlyHint: false, destructiveHint: false, openWorldHint: true };
+appTool('preload_hn_stories', 'Prepare unread story summaries', { storyIds: z.array(storyId).min(1).max(preloadLimit) }, async ({ storyIds }) => {
+  const account = await readSync.account();
+  return conversations.preload(storyIds, account.key, () => readSync.readPrompts(account));
+}, generate);
 appTool('open_hn_story', 'Open story conversation', { storyId }, async ({ storyId }) => {
   const account = await readSync.account();
   const prompts = store.latestRun(storyId) ? undefined : await readSync.readPrompts(account);
