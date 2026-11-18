@@ -160,7 +160,7 @@ a { color: var(--link); text-underline-offset: 3px; cursor: default; }
   justify-content: flex-end;
 }
 .story-actions {
-  inline-size: min(236px, calc(100cqw - 2 * var(--actions-gutter)));
+  inline-size: min(216px, calc(100cqw - 2 * var(--actions-gutter)));
   padding: 5px;
   border: 1px solid var(--control-line);
   border-radius: 15px;
