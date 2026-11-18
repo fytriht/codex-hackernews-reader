@@ -4,7 +4,7 @@ import DOMPurify from 'dompurify';
 import MarkdownIt from 'markdown-it';
 import remend from 'remend';
 import { createSmoothStream, createSourceSync } from 'smooth-stream-text';
-import { displayDate, moveDate, recentDates, utcDate } from '../dates.mjs';
+import { displayDate, formatSummaryTime, moveDate, recentDates, utcDate } from '../dates.mjs';
 import { maxQueryIds } from '../read-sync-protocol.mjs';
 import { mountTooltips } from './tooltip.mjs';
 
@@ -18,8 +18,6 @@ const narrow = window.matchMedia('(max-width: 640px)');
 const timelineFeed = el('timeline-feed');
 const timelineEditions = new Map();
 const editionDate = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
-const summaryDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'Asia/Shanghai' });
-const summaryTime = new Intl.DateTimeFormat('en-US', { timeStyle: 'short', hourCycle: 'h23', timeZone: 'Asia/Shanghai' });
 const messages = el('messages');
 const storyToolbar = el('story-toolbar');
 const storyTitle = el('story-title');
@@ -68,6 +66,8 @@ let readBatch;
 let undoReadBatch;
 let view;
 let pollTimer;
+let visibleSummaryStart;
+let summaryTimeTimer;
 const replyPacing = {
   targetLatencyMs: 300,
   idleGraceMs: 400,
@@ -440,6 +440,7 @@ function renderStoryActions() {
   storyToolbar.hidden = !available;
   storyActionsToggle.setAttribute('aria-expanded', String(open));
   setTooltip(storyActionsToggle, open ? 'Hide story actions' : 'Show story actions');
+  renderSummaryTime();
 }
 
 function closeStoryActionsPopup(restoreFocus = false) {
@@ -472,10 +473,7 @@ function showStory(current) {
   setText(storyTitle, current?.story.title ?? '');
   renderStoryActions();
   renderStoryTitleTooltip();
-  if (!current) {
-    renderSummaryTime();
-    return;
-  }
+  if (!current) return;
 
   current.messageNodes = undefined;
   const { story } = current;
@@ -611,17 +609,27 @@ function renderReplyPart(rendered, part, markdown, done, animate) {
   part.sync.apply(markdown, done);
 }
 
-function renderSummaryTime(current) {
-  const startedAt = current?.turns.findLast((turn) => turn.kind === 'summary')?.startedAt;
+function updateSummaryTimeLabel() {
+  const { label, nextUpdateIn } = formatSummaryTime(visibleSummaryStart);
+  setText(summaryStartedAt, label);
+  if (nextUpdateIn !== null) summaryTimeTimer = setTimeout(updateSummaryTimeLabel, nextUpdateIn);
+}
+
+function renderSummaryTime() {
+  const startedAt = document.hidden || storyActions.hidden ? undefined
+    : view?.turns.findLast((turn) => turn.kind === 'summary')?.startedAt;
+  if (startedAt === visibleSummaryStart) return;
+  clearTimeout(summaryTimeTimer);
+  visibleSummaryStart = startedAt;
   summaryStarted.hidden = !Number.isFinite(startedAt);
   if (summaryStarted.hidden) return;
   summaryStartedAt.dateTime = new Date(startedAt).toISOString();
-  setText(summaryStartedAt, `${summaryDate.format(startedAt)}, ${summaryTime.format(startedAt)}`);
+  updateSummaryTimeLabel();
 }
 
 function renderConversation(current) {
   if (current !== view) return;
-  renderSummaryTime(current);
+  renderSummaryTime();
   const renderKey = JSON.stringify([current.cursor, current.turns, current.progress, current.checking]);
   if (current.renderKey !== renderKey) {
     current.renderKey = renderKey;
@@ -767,9 +775,9 @@ function renderMessages(current) {
       checking: current.checking && turn === latest,
     });
     rendered.reply.hidden = !hasVisibleAnswer;
-    rendered.notice.hidden = !isFailed(turn);
-    if (!rendered.notice.hidden) setText(rendered.error, turn.status === 'interrupted' && turn.stopRequested
-      ? 'Summary generation stopped.' : turn.error || 'This response was interrupted.');
+    const stoppedByUser = turn.status === 'interrupted' && turn.stopRequested;
+    rendered.notice.hidden = stoppedByUser || !isFailed(turn);
+    if (!rendered.notice.hidden) setText(rendered.error, turn.error || 'This response was interrupted.');
   }
   const turnIds = new Set(turns.map(({ id }) => id));
   for (const [id, rendered] of current.rendered) {
@@ -1018,5 +1026,6 @@ app.connect().then(async () => {
   setInterval(scheduleReadSync, 30_000);
   window.addEventListener('focus', scheduleReadSync);
   document.addEventListener('visibilitychange', scheduleReadSync);
+  document.addEventListener('visibilitychange', renderSummaryTime);
   scheduleRollover();
 }).catch(() => text('reader-status', 'Could not connect. Reopen Hacker News Reader from the Codex sidebar.'));

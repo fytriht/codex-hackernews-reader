@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadIssue, parseArchive } from '../src/hn.mjs';
-import { displayRange, recentDates, utcDate } from '../src/dates.mjs';
+import { displayRange, formatSummaryTime, recentDates, utcDate } from '../src/dates.mjs';
 
 const latest = '2026-11-01';
 const previous = '2026-10-31';
@@ -71,4 +71,23 @@ test('the UTC archive day rolls over at 08:00 in UTC+8', () => {
     '2026-11-02', '2026-11-01', '2026-10-31', '2026-10-30', '2026-10-29', '2026-10-28', '2026-10-27', '2026-10-26',
   ]);
   assert.equal(displayRange('2026-12-31'), '12/31 08:00 – 01/01 08:00 (UTC+8)');
+});
+
+test('summary time changes at elapsed minute and hour boundaries, then stays on the Shanghai start time', () => {
+  const start = Date.parse('2026-11-17T16:22:40Z');
+  const minute = 60_000;
+  const hour = 60 * minute;
+  for (const [elapsed, label, nextUpdateIn] of [
+    [0, 'just now', minute],
+    [minute - 1, 'just now', 1],
+    [minute, '1 minute ago', minute],
+    [hour - 1, '59 minutes ago', 1],
+    [hour, '1 hour ago', hour],
+    [3 * hour + minute, '3 hours ago', hour - minute],
+    [12 * hour - 1, '11 hours ago', 1],
+    [12 * hour, 'on Nov 18 at 00:22', null],
+    [48 * hour, 'on Nov 18 at 00:22', null],
+  ]) {
+    assert.deepEqual(formatSummaryTime(start, start + elapsed), { label, nextUpdateIn });
+  }
 });
