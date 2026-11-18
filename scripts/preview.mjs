@@ -4,7 +4,7 @@ import { buildApp } from './build-reader.mjs';
 const host = '127.0.0.1';
 const port = 5173;
 const url = `http://${host}:${port}/`;
-const pages = new Map(await Promise.all(['reader', 'prompt-editor'].map(async (name) => [
+const pages = new Map(await Promise.all(['reader', 'prompt-editor', 'system-prompt-editor'].map(async (name) => [
   `/${name}.html`,
   (await buildApp(name, { conditions: ['reader-preview'] }))
     .replace('</title>', ' · UI preview</title>\n  <link rel="icon" href="data:,">'),

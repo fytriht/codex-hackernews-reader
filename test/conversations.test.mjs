@@ -6,7 +6,7 @@ import test from 'node:test';
 import { CodexClient, openCodexSession } from '../src/codex.mjs';
 import { ReaderConversations } from '../src/conversations.mjs';
 import { ReaderStore, defaultSummaryModel } from '../src/store.mjs';
-import { defaultPrompt } from '../src/summary-prompt.mjs';
+import { defaultPrompt, defaultSystemPrompt, renderSummaryPrompt } from '../src/summary-prompt.mjs';
 
 const story = { id: 42, title: 'Example HN story', url: 'https://example.com/story', discussionUrl: 'https://news.ycombinator.com/item?id=42' };
 const requestId = 'd9b0a4d4-1408-4abe-94dd-b2ea92af5302';
@@ -75,7 +75,7 @@ test('read state, summary settings, and the first-open reservation are shared ac
   other.addIssue([newStory]);
   const next = other.open(newStory.id, 'two');
   assert.ok(next.prompt.includes(story.url) && next.prompt.includes(story.discussionUrl));
-  assert.match(next.prompt, /^请阅读 .*，用简体中文总结/);
+  assert.equal(next.prompt, renderSummaryPrompt(defaultPrompt, first.story(newStory.id)));
 });
 
 test('opening a story twice starts one summary, which streams deltas and reconciles the final text', async (t) => {
@@ -86,8 +86,9 @@ test('opening a story twice starts one summary, which streams deltas and reconci
   const gate = new Promise((resolve) => { release = resolve; });
   const codex = {
     modelOptions: async (model) => ({ model }),
-    newThread: async (_title, { model }) => {
+    newThread: async (_title, { model, systemPrompt }) => {
       assert.equal(model, 'gpt-6.1-sol');
+      assert.equal(systemPrompt, defaultSystemPrompt);
       store.saveSummaryModel(defaultSummaryModel);
       return 'thread-42';
     },
@@ -192,12 +193,15 @@ test('interrupted summaries can retry, but a missing bound thread is never repla
   assert.match(result.error, /Could not resume/);
 });
 
-test('a summary retry uses the latest model in the same session and discards rerouted output', async (t) => {
+test('a summary retry uses current settings in the same session and discards rerouted output', async (t) => {
   const store = setup(t);
   const previous = store.open(story.id, 'previous-process');
   store.attachThread(previous, 'thread-42');
   store.finish(previous, 'interrupted');
   store.saveSummaryModel('gpt-6.1-sol');
+  store.saveSystemPrompt('Use web sources on retry.');
+  store.savePrompt('Review {article_url} and {discussion_url}.');
+  store.addIssue([{ ...story, url: 'https://example.com/updated' }]);
   const calls = [];
   const client = new CodexClient('.');
   client.connect = async () => {};
@@ -232,9 +236,13 @@ test('a summary retry uses the latest model in the same session and discards rer
   assert.equal(resume.threadId, 'thread-42');
   assert.equal(turn.threadId, 'thread-42');
   assert.equal(resume.model, 'gpt-6.1-sol');
+  assert.equal(resume.developerInstructions, 'Use web sources on retry.');
   assert.equal(resume.serviceTier, null);
   assert.equal(resume.config.model_reasoning_effort, 'low');
   assert.equal(turn.model, 'gpt-6.1-sol');
+  const latestMessage = `Review https://example.com/updated and ${story.discussionUrl}.`;
+  assert.deepEqual(turn.input, [{ type: 'text', text: latestMessage }]);
+  assert.deepEqual(store.runs(story.id).map(({ prompt }) => prompt), [previous.prompt, latestMessage]);
   assert.equal(turn.effort, 'low');
   assert.equal(turn.serviceTierForTurn, 'default');
   assert.equal(result.turns.at(-1).status, 'failed');
@@ -242,7 +250,7 @@ test('a summary retry uses the latest model in the same session and discards rer
   assert.deepEqual(result.events.map(({ kind }) => kind), ['remove']);
 });
 
-test('regenerating resends the original prompt in a new session and hides the previous output', async (t) => {
+test('regenerating uses current settings in a new session and hides the previous output', async (t) => {
   const store = setup(t);
   const previous = store.open(story.id, 'previous-process');
   store.attachThread(previous, 'old-thread');
@@ -251,6 +259,7 @@ test('regenerating resends the original prompt in a new session and hides the pr
   store.recordProgress(previous.id, 'search', 'activity', 'Old search');
   store.finish(previous, 'completed');
   store.savePrompt('Summarize {article_url} and {discussion_url} again.');
+  store.saveSystemPrompt('Use source links for the new session.');
   store.saveSummaryModel('gpt-6-luna');
   store.setRead(story.id, false);
   const original = store.conversation(story.id);
@@ -264,8 +273,9 @@ test('regenerating resends the original prompt in a new session and hides the pr
     unarchive: async () => {},
   }, () => ({
     modelOptions: async (model) => ({ model }),
-    newThread: async (_title, { model }) => {
+    newThread: async (_title, { model, systemPrompt }) => {
       assert.equal(model, 'gpt-6-luna');
+      assert.equal(systemPrompt, 'Use source links for the new session.');
       return 'new-thread';
     },
     release: async () => {},
@@ -292,7 +302,8 @@ test('regenerating resends the original prompt in a new session and hides the pr
   answer.resolve();
   await Promise.all([reader.tasks.get(story.id), restoring]);
   const result = reader.read(story.id, original.cursor);
-  assert.deepEqual(sent, [['new-thread', previous.prompt, 'gpt-6-luna']]);
+  assert.deepEqual(sent, [['new-thread', `Summarize ${story.url} and ${story.discussionUrl} again.`, 'gpt-6-luna']]);
+  assert.equal(store.runs(story.id, 0)[0].prompt, previous.prompt);
   assert.deepEqual(result.events.map(({ text }) => text), ['新摘要']);
   assert.equal(result.turns[0].status, 'completed');
   assert.match(expectedArchiveError.mock.calls[0].arguments[0], /Codex disconnected during archive/);

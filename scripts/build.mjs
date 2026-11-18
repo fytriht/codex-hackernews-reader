@@ -5,7 +5,7 @@ import { buildApp } from './build-reader.mjs';
 const dist = new URL('../plugin/dist/', import.meta.url);
 await mkdir(dist, { recursive: true });
 
-await Promise.all(['reader', 'prompt-editor'].map(async (name) => {
+await Promise.all(['reader', 'prompt-editor', 'system-prompt-editor'].map(async (name) => {
   await writeFile(new URL(`${name}.html`, dist), await buildApp(name));
 }));
 

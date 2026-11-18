@@ -6,10 +6,10 @@
   <title>Summary prompt</title>
   <!-- app styles -->
 </head>
-<body>
+<body data-prompt-kind="summary">
   <main>
     <h1 id="prompt-label">Summary prompt</h1>
-    <p id="prompt-help">Include <code>{article_url}</code> and <code>{discussion_url}</code>. Changes apply to new summaries.</p>
+    <p id="prompt-help">Include <code>{article_url}</code> and <code>{discussion_url}</code>. Changes apply the next time you generate a summary.</p>
     <form>
       <textarea id="prompt" aria-labelledby="prompt-label" aria-describedby="prompt-help" spellcheck="false" disabled></textarea>
       <p id="status" role="status">Loading prompt…</p>

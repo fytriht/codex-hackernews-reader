@@ -30,22 +30,22 @@ export class ReaderConversations {
     this.writers = new Set();
   }
 
-  open(id, account, template) {
-    const run = this.store.open(id, this.owner, account, template);
-    if (run) this.work(run, () => this.generate(run));
+  open(id, account, { summaryPrompt, systemPrompt } = {}) {
+    const run = this.store.open(id, this.owner, account, summaryPrompt);
+    if (run) this.startGeneration(run, account, systemPrompt);
     else this.refresh(id);
     return this.snapshot(id);
   }
 
-  retry(id, failedId, requestId) {
-    const run = this.store.retry(id, failedId, this.owner, requestId);
-    if (run) this.work(run, () => this.generate(run));
+  retry(id, failedId, requestId, account, { summaryPrompt, systemPrompt } = {}) {
+    const run = this.store.retry(id, failedId, this.owner, requestId, account, summaryPrompt);
+    if (run) this.startGeneration(run, account, systemPrompt);
     return this.snapshot(id);
   }
 
-  regenerate(id, previousId, requestId) {
-    const run = this.store.regenerate(id, previousId, this.owner, requestId);
-    if (run) this.work(run, () => this.generate(run));
+  regenerate(id, previousId, requestId, account, { summaryPrompt, systemPrompt } = {}) {
+    const run = this.store.regenerate(id, previousId, this.owner, requestId, account, summaryPrompt);
+    if (run) this.startGeneration(run, account, systemPrompt);
     return this.snapshot(id);
   }
 
@@ -157,7 +157,11 @@ export class ReaderConversations {
     this.store.finish(run, 'interrupted', 'The response was interrupted. You can retry in this session.');
   }
 
-  async generate(run) {
+  startGeneration(run, account, systemPrompt = this.store.systemPrompt(account)) {
+    this.work(run, () => this.generate(run, systemPrompt));
+  }
+
+  async generate(run, systemPrompt) {
     const writer = this.createWriter();
     this.writers.add(writer);
     let threadId;
@@ -166,7 +170,7 @@ export class ReaderConversations {
     try {
       const story = this.store.story(run.story_id);
       const model = run.kind === 'summary' ? this.store.summaryModel() : defaultSummaryModel;
-      const options = await writer.modelOptions(model);
+      const options = { ...await writer.modelOptions(model), systemPrompt };
       threadId = await this.prepareThread(run, story, writer, options);
       turn = await this.generateTurn(run, writer, threadId, options);
       finishedAt = Date.now();

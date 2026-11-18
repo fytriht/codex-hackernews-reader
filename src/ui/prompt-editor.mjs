@@ -1,5 +1,5 @@
 import { createApp } from '#reader-host';
-import { defaultPrompt, isSummaryPrompt, maxPromptLength } from '../summary-prompt.mjs';
+import { defaultPrompt, defaultSystemPrompt, isSummaryPrompt, isSystemPrompt, maxPromptLength } from '../summary-prompt.mjs';
 
 // Keep the settings dialog at the size chosen by the host when it opens.
 const app = createApp({ autoResize: false });
@@ -11,6 +11,16 @@ const status = document.querySelector('#status');
 const restore = document.querySelector('#restore');
 const save = document.querySelector('#save');
 const retry = document.querySelector('#retry');
+const kind = document.body.dataset.promptKind;
+const isSystem = kind === 'system';
+const defaultValue = isSystem ? defaultSystemPrompt : defaultPrompt;
+const isValid = isSystem ? isSystemPrompt : isSummaryPrompt;
+const validationMessage = isSystem ? 'Enter a system prompt.' : 'Include both {article_url} and {discussion_url}.';
+if (isSystem) {
+  document.title = 'System prompt';
+  document.querySelector('#prompt-label').textContent = 'System prompt';
+  document.querySelector('#prompt-help').textContent = 'Set how Reader reads sources. Changes apply the next time you generate a summary.';
+}
 prompt.maxLength = maxPromptLength;
 
 let saved;
@@ -19,7 +29,7 @@ let busy = false;
 function render() {
   prompt.disabled = busy || saved === undefined;
   save.disabled = prompt.disabled || prompt.value.trim() === saved;
-  restore.disabled = prompt.disabled || prompt.value === defaultPrompt;
+  restore.disabled = prompt.disabled || prompt.value === defaultValue;
   retry.hidden = busy || saved !== undefined;
 }
 
@@ -36,7 +46,7 @@ async function loadPrompt() {
   status.textContent = 'Loading prompt…';
   render();
   try {
-    ({ prompt: saved } = await call('get_hn_summary_prompt'));
+    ({ prompt: saved } = await call(`get_hn_${kind}_prompt`));
     prompt.value = saved;
     status.textContent = '';
   } catch (error) {
@@ -53,8 +63,8 @@ prompt.addEventListener('input', () => {
   render();
 });
 restore.addEventListener('click', () => {
-  prompt.value = defaultPrompt;
-  status.textContent = saved === defaultPrompt ? '' : 'Save to apply the default prompt.';
+  prompt.value = defaultValue;
+  status.textContent = saved === defaultValue ? '' : 'Save to apply the default prompt.';
   render();
   prompt.focus();
 });
@@ -62,8 +72,8 @@ form.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (save.disabled) return;
   const value = prompt.value.trim();
-  if (!isSummaryPrompt(value)) {
-    status.textContent = 'Include both {article_url} and {discussion_url}.';
+  if (!isValid(value)) {
+    status.textContent = validationMessage;
     prompt.focus();
     return;
   }
@@ -71,7 +81,7 @@ form.addEventListener('submit', async (event) => {
   status.textContent = 'Saving…';
   render();
   try {
-    const result = await call('save_hn_summary_prompt', { prompt: value });
+    const result = await call(`save_hn_${kind}_prompt`, { prompt: value });
     saved = result.prompt;
     prompt.value = saved;
     status.textContent = result.syncPending ? 'Saved on this device. Cloud sync is pending.' : 'Prompt saved.';

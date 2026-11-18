@@ -25,5 +25,5 @@ Open **Hacker News Reader** from the Codex sidebar.
 
 ## Customize your reading experience
 
-- **Change the summary language or format.** Summaries default to Simplified Chinese. In the plugin’s **Settings → Summaries**, choose **Edit summary prompt** to customize them or **Summary model** to pick a model.
-- **Sync across computers.** Enable **Cloud sync** in the plugin’s **Settings → Reading** on each computer and use the same ChatGPT workspace in Codex. Read status and the summary prompt are shared within the workspace.
+- **Customize summaries.** In **Settings → Summaries**, choose **Summary model**, **Edit system prompt** to change how Reader retrieves sources, or **Edit summary prompt** to change the summary’s language and format. Reader uses the current settings when it generates a summary, including retries.
+- **Sync across computers.** Enable **Cloud sync** in **Settings → Reading** on each computer and use the same ChatGPT workspace in Codex. Read status and both prompts are shared within the workspace.

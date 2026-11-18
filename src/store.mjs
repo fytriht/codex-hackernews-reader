@@ -2,14 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { defaultPrompt, isSummaryPrompt, renderSummaryPrompt } from './summary-prompt.mjs';
+import { defaultPrompt, defaultSystemPrompt, effectiveSummaryPrompt, isSummaryPrompt, isSystemPrompt, renderSummaryPrompt } from './summary-prompt.mjs';
 
 export const defaultSummaryModel = 'gpt-6.1-terra';
-const previousDefaults = new Set([
-  '请阅读 {article_url} 和 {discussion_url}，用简体中文总结原文与 HN 讨论。区分原文结论和评论者观点，附上关键来源链接，并说明哪些来源无法读取。',
-  'Read {article_url} and {discussion_url}. Summarize the article and the HN discussion in Simplified Chinese. Distinguish the article’s conclusions from commenters’ opinions, link to key sources, and note which sources you could not read.',
-  '请阅读 {帖子链接} 和 {评论链接}，用简体中文总结原文与 HN 讨论。区分原文结论和评论者观点，附上关键来源链接，并说明哪些来源无法读取。',
-]);
 
 const leaseMs = 30_000;
 
@@ -57,6 +52,9 @@ export class ReaderStore {
       CREATE INDEX IF NOT EXISTS pending_account_reads ON account_reads(account, story_id) WHERE pending IS NOT NULL;
       CREATE TABLE IF NOT EXISTS account_prompts (
         account TEXT PRIMARY KEY, value TEXT NOT NULL, pending TEXT, import_only INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE IF NOT EXISTS account_system_prompts (
+        account TEXT PRIMARY KEY, value TEXT NOT NULL, pending TEXT
       );
     `);
     this.transaction(() => {
@@ -191,7 +189,7 @@ export class ReaderStore {
       WHERE account = ? AND pending IS NOT NULL ORDER BY story_id LIMIT ?`).all(account, limit);
   }
 
-  acceptReadSync(account, generation, lease, sent, states, sentPrompt, cloudPrompt) {
+  acceptReadSync(account, generation, lease, sent, states, { sentPrompt, cloudPrompt, sentSystemPrompt, cloudSystemPrompt }) {
     return this.transaction(() => {
       const profile = this.readSyncAccount(account);
       if (!profile?.enabled || profile.generation !== generation || profile.lease !== lease) return false;
@@ -211,6 +209,15 @@ export class ReaderStore {
           ON CONFLICT(account) DO UPDATE SET value = excluded.value WHERE account_prompts.pending IS NULL`)
           .run(account, cloudPrompt ?? defaultPrompt);
       }
+      if (cloudSystemPrompt !== undefined) {
+        if (sentSystemPrompt?.pending && cloudSystemPrompt !== null) {
+          this.db.prepare('UPDATE account_system_prompts SET pending = NULL WHERE account = ? AND pending = ?')
+            .run(account, sentSystemPrompt.pending);
+        }
+        this.db.prepare(`INSERT INTO account_system_prompts (account, value) VALUES (?, ?)
+          ON CONFLICT(account) DO UPDATE SET value = excluded.value WHERE account_system_prompts.pending IS NULL`)
+          .run(account, cloudSystemPrompt ?? defaultSystemPrompt);
+      }
       return true;
     });
   }
@@ -221,12 +228,12 @@ export class ReaderStore {
 
   legacyPrompt() {
     const saved = this.db.prepare("SELECT value FROM settings WHERE key = 'summary_prompt'").get()?.value;
-    return isSummaryPrompt(saved) && !previousDefaults.has(saved) ? saved : defaultPrompt;
+    return effectiveSummaryPrompt(saved);
   }
 
   prompt(account = '') {
     const saved = this.promptRecord(account);
-    if (saved) return saved.value;
+    if (saved) return effectiveSummaryPrompt(saved.value);
     const claimed = this.db.prepare("SELECT 1 FROM settings WHERE key = 'legacy_prompt_imported'").get();
     return claimed ? defaultPrompt : this.legacyPrompt();
   }
@@ -256,6 +263,23 @@ export class ReaderStore {
         ON CONFLICT(account) DO UPDATE SET value = excluded.value, pending = excluded.pending, import_only = 0`)
         .run(account, prompt, account ? randomUUID() : null);
     });
+    return prompt;
+  }
+
+  systemPromptRecord(account) {
+    return this.db.prepare('SELECT value, pending FROM account_system_prompts WHERE account = ?').get(account);
+  }
+
+  systemPrompt(account = '') {
+    return this.systemPromptRecord(account)?.value ?? defaultSystemPrompt;
+  }
+
+  saveSystemPrompt(value, account = '') {
+    if (!isSystemPrompt(value)) throw new Error('Enter a system prompt of at most 6,000 characters.');
+    const prompt = value.trim();
+    this.db.prepare(`INSERT INTO account_system_prompts (account, value, pending) VALUES (?, ?, ?)
+      ON CONFLICT(account) DO UPDATE SET value = excluded.value, pending = excluded.pending`)
+      .run(account, prompt, account ? randomUUID() : null);
     return prompt;
   }
 
@@ -298,26 +322,30 @@ export class ReaderStore {
     });
   }
 
-  retry(id, failedId, owner, requestId) {
+  retry(id, failedId, owner, requestId, account = '', template) {
     return this.transaction(() => {
       if (this.db.prepare('SELECT id FROM runs WHERE id = ? AND story_id = ?').get(requestId, id)) return null;
       const failed = this.latestRun(id);
       if (failed?.id !== failedId || !['failed', 'interrupted'].includes(failed.status)) {
         throw new Error('This response has changed. Reload the session.');
       }
-      return this.insertRun(id, failed.kind, failed.prompt, owner, requestId);
+      const prompt = failed.kind === 'summary'
+        ? renderSummaryPrompt(template ?? this.prompt(account), this.story(id))
+        : failed.prompt;
+      return this.insertRun(id, failed.kind, prompt, owner, requestId);
     });
   }
 
-  regenerate(id, previousId, owner, requestId) {
+  regenerate(id, previousId, owner, requestId, account = '', template) {
     return this.transaction(() => {
       if (this.db.prepare('SELECT id FROM runs WHERE id = ? AND story_id = ?').get(requestId, id)) return null;
       const latest = this.latestRun(id);
       if (latest?.status === 'running') throw new Error('Wait for Codex to finish before regenerating the summary.');
       const summary = this.runs(id).find((run) => run.kind === 'summary');
       if (!summary || latest.id !== previousId) throw new Error('This summary has changed. Reload the summary.');
+      const prompt = renderSummaryPrompt(template ?? this.prompt(account), this.story(id));
       this.db.prepare('UPDATE stories SET thread_id = NULL, thread_error = NULL WHERE id = ?').run(id);
-      return this.insertRun(id, 'summary', summary.prompt, owner, requestId, true);
+      return this.insertRun(id, 'summary', prompt, owner, requestId, true);
     });
   }
 

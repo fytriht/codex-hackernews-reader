@@ -1,7 +1,7 @@
 import { accountKeyPrefix, isChatgptAccountId, isStoryId, maxChanges, maxQueryIds, readSyncPath } from '../src/read-sync-protocol.mjs';
-import { isSummaryPrompt } from '../src/summary-prompt.mjs';
+import { isSummaryPrompt, isSystemPrompt } from '../src/summary-prompt.mjs';
 
-const maxBodyBytes = 48_000;
+const maxBodyBytes = 96_000;
 const encoder = new TextEncoder();
 
 function reply(body, status = 200, headers = {}) {
@@ -53,14 +53,15 @@ export default {
       if (!(await env.SOURCE_LIMIT.limit({ key: source })).success) return reply({ error: 'Too many requests.' }, 429);
       const body = await readBody(request);
       if (body === undefined) return reply({ error: 'Request too large.' }, 413);
-      const { chatgptAccountId, queryIds, changes, summaryPrompt } = body ?? {};
+      const { chatgptAccountId, queryIds, changes, summaryPrompt, systemPrompt } = body ?? {};
       if (!isChatgptAccountId(chatgptAccountId) || !Array.isArray(queryIds) || queryIds.length > maxQueryIds ||
           !queryIds.every(isStoryId) ||
           !Array.isArray(changes) || changes.length > maxChanges || !changes.every((change) => (
             change && isStoryId(change.id) && typeof change.read === 'boolean' &&
             typeof change.importOnly === 'boolean' && (!change.importOnly || change.read)
           )) || new Set(changes.map(({ id }) => id)).size !== changes.length ||
-          (summaryPrompt != null && (!isSummaryPrompt(summaryPrompt.value) || typeof summaryPrompt.importOnly !== 'boolean'))) {
+          (summaryPrompt != null && (!isSummaryPrompt(summaryPrompt.value) || typeof summaryPrompt.importOnly !== 'boolean')) ||
+          (systemPrompt != null && !isSystemPrompt(systemPrompt.value))) {
         return reply({ error: 'Invalid sync request.' }, 400);
       }
       const account = await accountKey(chatgptAccountId, env.READ_SYNC_HMAC_KEY);
@@ -81,15 +82,27 @@ export default {
           ON CONFLICT(account) DO UPDATE SET value = excluded.value WHERE ? = 0`)
           .bind(account, summaryPrompt.value, Number(summaryPrompt.importOnly)));
       }
+      if (systemPrompt) {
+        statements.push(env.DB.prepare(`INSERT INTO system_prompts (account, value) VALUES (?, ?)
+          ON CONFLICT(account) DO UPDATE SET value = excluded.value`)
+          .bind(account, systemPrompt.value.trim()));
+      }
       const readIndex = ids.length ? statements.push(env.DB.prepare(`SELECT requested.value AS id, COALESCE(saved.read, 0) AS read
         FROM json_each(?) requested
         LEFT JOIN read_state saved ON saved.account = ? AND saved.story_id = requested.value`).bind(JSON.stringify(ids), account)) - 1 : -1;
       const promptIndex = summaryPrompt !== undefined
         ? statements.push(env.DB.prepare('SELECT value FROM summary_prompts WHERE account = ?').bind(account)) - 1
         : -1;
+      const systemPromptIndex = systemPrompt !== undefined
+        ? statements.push(env.DB.prepare('SELECT value FROM system_prompts WHERE account = ?').bind(account)) - 1
+        : -1;
       const results = statements.length === 1 ? [await statements[0].all()] : statements.length ? await env.DB.batch(statements) : [];
       const states = results[readIndex]?.results.map(({ id, read }) => ({ id, read: Boolean(read) })) ?? [];
-      return reply(promptIndex < 0 ? { states } : { states, summaryPrompt: results[promptIndex].results[0]?.value ?? null });
+      return reply({
+        states,
+        ...(promptIndex >= 0 && { summaryPrompt: results[promptIndex].results[0]?.value ?? null }),
+        ...(systemPromptIndex >= 0 && { systemPrompt: results[systemPromptIndex].results[0]?.value ?? null }),
+      });
     } catch {
       console.error(JSON.stringify({ event: 'cloud_sync_failed' }));
       return reply({ error: 'Cloud sync unavailable.' }, 503);

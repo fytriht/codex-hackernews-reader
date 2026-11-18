@@ -14,12 +14,14 @@ import { archiveUrl, fetchArchive, issueStoryLimit, loadIssue } from './hn.mjs';
 import { ReaderStore } from './store.mjs';
 import { ReaderReadSync, cloudSyncSignIn } from './read-sync.mjs';
 import { maxQueryIds, readSyncPath } from './read-sync-protocol.mjs';
-import { isSummaryPrompt, maxPromptLength } from './summary-prompt.mjs';
+import { isSummaryPrompt, isSystemPrompt, maxPromptLength } from './summary-prompt.mjs';
 
 const { version } = packageInfo;
 const ui = `ui://hn-reader/v${version.replace(/^0\./, '')}.html`;
 const promptEditorUri = `ui://hn-reader/prompt-editor-v${version.replace(/^0\./, '')}.html`;
 const promptEditorTool = 'open_hn_prompt_editor';
+const systemPromptEditorUri = `ui://hn-reader/system-prompt-editor-v${version.replace(/^0\./, '')}.html`;
+const systemPromptEditorTool = 'open_hn_system_prompt_editor';
 const mimeType = 'text/html;profile=mcp-app';
 const icon = readFileSync(join(__dirname, '../assets/hn.svg')).toString('base64');
 const server = new McpServer({
@@ -79,6 +81,7 @@ async function readApp(uri, file) {
 const readReader = (uri) => readApp(uri, 'reader.html');
 server.registerResource('hn-reader', ui, { mimeType }, readReader);
 server.registerResource('hn-prompt-editor', promptEditorUri, { mimeType }, (uri) => readApp(uri, 'prompt-editor.html'));
+server.registerResource('hn-system-prompt-editor', systemPromptEditorUri, { mimeType }, (uri) => readApp(uri, 'system-prompt-editor.html'));
 // Existing chat cards still use the resource URI from when they were created.
 const savedReader = new ResourceTemplate('ui://hn-reader/v{release}.html', { list: undefined });
 server.registerResource('hn-reader-saved', savedReader, { mimeType }, (uri, { release }) => {
@@ -129,8 +132,8 @@ server.registerTool('list_hn_issue', {
 const generate = { readOnlyHint: false, destructiveHint: false, openWorldHint: true };
 appTool('open_hn_story', 'Open story conversation', { storyId }, async ({ storyId }) => {
   const account = await readSync.account();
-  const template = store.latestRun(storyId) ? undefined : await readSync.readPrompt(account);
-  return conversations.open(storyId, account.key, template);
+  const prompts = store.latestRun(storyId) ? undefined : await readSync.readPrompts(account);
+  return conversations.open(storyId, account.key, prompts);
 }, generate);
 appTool('set_hn_story_read', 'Set story read state', { storyId, read: z.boolean() },
   async ({ storyId, read }) => store.setRead(storyId, read, (await readSync.account()).key),
@@ -146,9 +149,15 @@ appTool('open_hn_session', 'Open Codex session', { storyId }, async ({ storyId }
   return {};
 }, { readOnlyHint: false, destructiveHint: false, openWorldHint: false });
 appTool('retry_hn_turn', 'Retry in the same session', { storyId, requestId, failedId: requestId },
-  ({ storyId, requestId, failedId }) => conversations.retry(storyId, failedId, requestId), generate);
+  async ({ storyId, requestId, failedId }) => {
+    const account = await readSync.account();
+    return conversations.retry(storyId, failedId, requestId, account.key, await readSync.readPrompts(account));
+  }, generate);
 appTool('regenerate_hn_summary', 'Regenerate summary in a new session', { storyId, requestId, previousId: requestId },
-  ({ storyId, requestId, previousId }) => conversations.regenerate(storyId, previousId, requestId), generate);
+  async ({ storyId, requestId, previousId }) => {
+    const account = await readSync.account();
+    return conversations.regenerate(storyId, previousId, requestId, account.key, await readSync.readPrompts(account));
+  }, generate);
 appTool('get_hn_conversation', 'Read conversation and updates', {
   storyId, after: z.number().int().nonnegative().optional(), refresh: z.boolean().optional(),
 }, ({ storyId, after, refresh }) => {
@@ -156,13 +165,18 @@ appTool('get_hn_conversation', 'Read conversation and updates', {
   return conversations.read(storyId, after);
 });
 
-server.registerTool(promptEditorTool, {
-  title: 'Edit summary prompt',
-  description: 'Open the multiline summary prompt editor.',
-  inputSchema: z.strictObject({}),
-  annotations: { readOnlyHint: true, openWorldHint: false },
-  _meta: { ui: { resourceUri: promptEditorUri } },
-}, async () => dataResult({}));
+for (const [title, tool, resourceUri] of [
+  ['Edit system prompt', systemPromptEditorTool, systemPromptEditorUri],
+  ['Edit summary prompt', promptEditorTool, promptEditorUri],
+]) {
+  server.registerTool(tool, {
+    title,
+    description: 'Open the multiline editor for this prompt.',
+    inputSchema: z.strictObject({}),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    _meta: { ui: { resourceUri } },
+  }, async () => dataResult({}));
+}
 
 appTool('get_hn_summary_prompt', 'Read summary prompt', {}, async () => ({
   prompt: await readSync.readPrompt(await readSync.account()),
@@ -177,6 +191,20 @@ appTool('save_hn_summary_prompt', 'Save summary prompt', {
   return { prompt: store.prompt(account.key), syncPending: Boolean(result.error || pending) };
 }, generate);
 
+appTool('get_hn_system_prompt', 'Read system prompt', {}, async () => {
+  const { systemPrompt } = await readSync.readPrompts(await readSync.account(), { summary: false });
+  return { prompt: systemPrompt };
+});
+appTool('save_hn_system_prompt', 'Save system prompt', {
+  prompt: z.string().trim().max(maxPromptLength).refine(isSystemPrompt, 'Enter a system prompt.'),
+}, async ({ prompt }) => {
+  const account = await readSync.account();
+  store.saveSystemPrompt(prompt, account.key);
+  const result = await readSync.sync([], account);
+  const pending = store.readSyncAccount(account.key)?.enabled && store.systemPromptRecord(account.key)?.pending;
+  return { prompt: store.systemPrompt(account.key), syncPending: Boolean(result.error || pending) };
+}, generate);
+
 const settings = { readTool: 'settings.read', updateTool: 'settings.update' };
 server.server.registerCapabilities({
   extensions: { 'openai/settings': settings },
@@ -189,7 +217,7 @@ const settingsValues = z.strictObject({
 const settingsOutput = z.strictObject({ values: settingsValues });
 const modelField = z.object({ type: z.literal('string'), title: z.string(), description: z.string(), enum: z.array(z.string()).nonempty() });
 const cloudSyncField = z.object({ type: z.literal('boolean'), title: z.string(), description: z.string() });
-const cloudSyncDescription = 'Devices with Cloud sync enabled share read status and the summary prompt within the same ChatGPT workspace.';
+const cloudSyncDescription = 'Devices with Cloud sync enabled share read status and both prompts within the same ChatGPT workspace.';
 const readerSettingsValues = (account) => ({
   summaryModel: store.summaryModel(),
   cloudSyncEnabled: Boolean(store.readSyncAccount(account.key)?.enabled),
@@ -204,7 +232,7 @@ server.registerTool(settings.readTool, {
       kind: z.literal('group'), title: z.string(),
       items: z.array(z.discriminatedUnion('kind', [
         z.object({ kind: z.literal('property'), property: settingsValues.keyof() }),
-        z.object({ kind: z.literal('tool'), tool: z.literal(promptEditorTool), description: z.string() }),
+        z.object({ kind: z.literal('tool'), tool: z.enum([systemPromptEditorTool, promptEditorTool]), description: z.string() }),
       ])),
     })),
   }),
@@ -232,6 +260,7 @@ server.registerTool(settings.readTool, {
     layout: [
       { kind: 'group', title: 'Summaries', items: [
         { kind: 'property', property: 'summaryModel' },
+        { kind: 'tool', tool: systemPromptEditorTool, description: 'Customize how Reader reads sources.' },
         { kind: 'tool', tool: promptEditorTool, description: 'Customize the summary template.' },
       ] },
       { kind: 'group', title: 'Reading', items: [{ kind: 'property', property: 'cloudSyncEnabled' }] },

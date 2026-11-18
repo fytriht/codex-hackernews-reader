@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { accountKeyPrefix, isChatgptAccountId, isStoryId, maxChanges } from './read-sync-protocol.mjs';
-import { isSummaryPrompt } from './summary-prompt.mjs';
+import { effectiveSummaryPrompt, isSummaryPrompt, isSystemPrompt } from './summary-prompt.mjs';
 
 export const cloudSyncSignIn = 'Cloud sync requires a ChatGPT workspace ID. Sign in to an up-to-date version of Codex with your ChatGPT account.';
+
+const samePrompt = (a, b) => a?.pending === b?.pending && a?.value === b?.value;
 
 export class ReaderReadSync {
   constructor(store, codex, endpoint, request = fetch) {
@@ -37,7 +39,7 @@ export class ReaderReadSync {
     return saved;
   }
 
-  async exchange(account, ids, sent, prompt, signal) {
+  async exchange(account, ids, sent, prompts, signal) {
     const response = await this.request(this.endpoint, {
       method: 'POST',
       redirect: 'error',
@@ -46,39 +48,55 @@ export class ReaderReadSync {
         chatgptAccountId: account.chatgptAccountId,
         queryIds: ids,
         changes: sent.map(({ id, read, import_only }) => ({ id, read: Boolean(read), importOnly: Boolean(import_only) })),
-        summaryPrompt: prompt?.pending ? { value: prompt.value, importOnly: Boolean(prompt.import_only) } : null,
+        ...prompts,
       }),
       signal,
     });
     if (!response.ok) throw new Error('Could not sync with the cloud.');
-    const { states, summaryPrompt } = await response.json();
+    const { states, summaryPrompt, systemPrompt } = await response.json();
     const expected = new Set([...ids, ...sent.map(({ id }) => id)]);
     if (!Array.isArray(states) || states.length !== expected.size || states.some((state) => (
       !state || !isStoryId(state.id) || typeof state.read !== 'boolean' || !expected.delete(state.id)
-    )) || (summaryPrompt !== undefined && summaryPrompt !== null && !isSummaryPrompt(summaryPrompt))) {
+    )) || (summaryPrompt != null && !isSummaryPrompt(summaryPrompt)) || (systemPrompt != null && !isSystemPrompt(systemPrompt))) {
       throw new Error('Invalid cloud sync response.');
     }
-    return { states, summaryPrompt };
+    return { states, summaryPrompt, systemPrompt };
   }
 
   // Native settings reads must never write locally or upload pending changes.
-  async readPrompt(account) {
+  async readPrompts(account, { summary = true, system = true } = {}) {
+    let summaryPrompt;
+    let systemPrompt;
     const profile = this.store.readSyncAccount(account.key);
     if (profile?.enabled) {
-      const pending = this.store.promptRecord(account.key);
-      if (!pending?.pending || pending.import_only) {
+      const localSummary = summary ? this.store.promptRecord(account.key) : undefined;
+      const localSystem = system ? this.store.systemPromptRecord(account.key) : undefined;
+      const fetchSummary = summary && (!localSummary?.pending || localSummary.import_only);
+      const fetchSystem = system && !localSystem?.pending;
+      if (fetchSummary || fetchSystem) {
         try {
-          const { summaryPrompt } = await this.exchange(account, [], [], null, AbortSignal.timeout(3_000));
+          const prompts = {
+            ...(fetchSummary && { summaryPrompt: null }),
+            ...(fetchSystem && { systemPrompt: null }),
+          };
+          const remote = await this.exchange(account, [], [], prompts, AbortSignal.timeout(3_000));
           const current = await this.account();
-          const local = this.store.promptRecord(account.key);
           const active = this.store.readSyncAccount(account.key);
-          if (current.key === account.key && active?.generation === profile.generation &&
-              local?.pending === pending?.pending && local?.value === pending?.value &&
-              summaryPrompt != null) return summaryPrompt;
-        } catch { /* Use the saved template offline. */ }
+          if (current.key === account.key && active?.generation === profile.generation) {
+            if (fetchSummary && samePrompt(this.store.promptRecord(account.key), localSummary)) summaryPrompt = remote.summaryPrompt;
+            if (fetchSystem && samePrompt(this.store.systemPromptRecord(account.key), localSystem)) systemPrompt = remote.systemPrompt;
+          }
+        } catch { /* Use the saved prompts offline. */ }
       }
     }
-    return this.store.prompt(account.key);
+    return {
+      ...(summary && { summaryPrompt: effectiveSummaryPrompt(summaryPrompt ?? this.store.prompt(account.key)) }),
+      ...(system && { systemPrompt: systemPrompt ?? this.store.systemPrompt(account.key) }),
+    };
+  }
+
+  async readPrompt(account) {
+    return (await this.readPrompts(account, { system: false })).summaryPrompt;
   }
 
   async sync(ids, account) {
@@ -93,14 +111,21 @@ export class ReaderReadSync {
       this.store.importPrompt(account.key);
       const queued = this.store.pendingReads(account.key, maxChanges + 1);
       const sent = queued.slice(0, maxChanges);
-      const prompt = this.store.promptRecord(account.key);
-      const { states, summaryPrompt } = await this.exchange(account, ids, sent, prompt,
+      const sentPrompt = this.store.promptRecord(account.key);
+      const sentSystemPrompt = this.store.systemPromptRecord(account.key);
+      const prompts = {
+        summaryPrompt: sentPrompt?.pending ? { value: sentPrompt.value, importOnly: Boolean(sentPrompt.import_only) } : null,
+        systemPrompt: sentSystemPrompt?.pending ? { value: sentSystemPrompt.value } : null,
+      };
+      const { states, summaryPrompt, systemPrompt } = await this.exchange(account, ids, sent, prompts,
         AbortSignal.any([controller.signal, AbortSignal.timeout(6_000)]));
       const current = await this.account();
       if (current.key !== account.key) return this.snapshot(current, ids);
-      const accepted = this.store.acceptReadSync(account.key, profile.generation, lease, sent, states, prompt, summaryPrompt);
-      const error = accepted && prompt?.pending && summaryPrompt === undefined
-        ? 'Could not sync the summary prompt. Your changes are saved on this device.' : '';
+      const accepted = this.store.acceptReadSync(account.key, profile.generation, lease, sent, states, {
+        sentPrompt, cloudPrompt: summaryPrompt, sentSystemPrompt, cloudSystemPrompt: systemPrompt,
+      });
+      const missingPrompt = (sentPrompt?.pending && summaryPrompt === undefined) || (sentSystemPrompt?.pending && systemPrompt == null);
+      const error = accepted && missingPrompt ? 'Could not sync all prompts. Your changes are saved on this device.' : '';
       return { ...this.snapshot(current, ids, error), more: accepted && queued.length > maxChanges };
     } catch {
       const current = await this.account();

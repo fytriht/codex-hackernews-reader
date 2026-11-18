@@ -7,7 +7,7 @@ import test from 'node:test';
 import worker from '../cloud-sync/worker.mjs';
 import { ReaderReadSync } from '../src/read-sync.mjs';
 import { ReaderStore } from '../src/store.mjs';
-import { defaultPrompt } from '../src/summary-prompt.mjs';
+import { defaultPrompt, defaultSystemPrompt } from '../src/summary-prompt.mjs';
 
 const story = { id: 42, title: 'Story', url: 'https://example.com/', discussionUrl: 'https://news.ycombinator.com/item?id=42' };
 const endpoint = 'https://reader.example/v1/read-state/sync';
@@ -34,9 +34,10 @@ function cloud() {
     request: async (url, { body }) => {
       assert.equal(url, endpoint);
       calls++;
-      const { chatgptAccountId, queryIds, changes, summaryPrompt, ...extra } = JSON.parse(body);
+      const { chatgptAccountId, queryIds, changes, summaryPrompt, systemPrompt, ...extra } = JSON.parse(body);
       assert.equal(chatgptAccountId, testAccountId);
       assert.equal(summaryPrompt, null);
+      assert.equal(systemPrompt, null);
       assert.deepEqual(extra, {});
       const ids = new Set(queryIds);
       for (const { id, read, importOnly } of changes) {
@@ -116,7 +117,7 @@ test('bulk read changes are atomic, sync normally and can restore just the chang
 function workerRequest(t) {
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
-  for (const file of ['0001_read_state.sql', '0002_summary_prompts.sql']) {
+  for (const file of ['0001_read_state.sql', '0002_summary_prompts.sql', '0003_system_prompts.sql']) {
     db.exec(readFileSync(new URL(`../cloud-sync/migrations/${file}`, import.meta.url), 'utf8'));
   }
   const all = (sql, params) => ({ results: db.prepare(sql).all(...params) });
@@ -217,6 +218,72 @@ test('offline edits survive and a response cannot replace a newer local prompt',
   a.sync.request = request;
   assert.equal((await a.sync.sync([])).error, '');
   assert.equal(await b.sync.readPrompt(account), newer);
+});
+
+test('system and summary prompts sync independently, while an old default resolves to the new template', async (t) => {
+  const request = workerRequest(t);
+  const a = setup(t, request);
+  const b = setup(t, request);
+  const account = await a.sync.account();
+  const legacy = '请阅读 {article_url} 和 {discussion_url}，用简体中文总结原文与 Hacker News 讨论。区分原文结论和评论者观点，附上关键来源链接，并说明哪些来源无法读取。提到 Hacker News 时使用全称。';
+  const sendLegacy = (fields) => request(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chatgptAccountId: testAccountId, queryIds: [], changes: [], ...fields }),
+  }).then((response) => response.json());
+  assert.deepEqual(await sendLegacy({ summaryPrompt: { value: legacy, importOnly: false } }), { states: [], summaryPrompt: legacy });
+
+  a.sync.setEnabled(account, true);
+  b.sync.setEnabled(account, true);
+  a.store.saveSystemPrompt('Read public sources.', account.key);
+  await a.sync.sync([]);
+  assert.deepEqual(await b.sync.readPrompts(account), { systemPrompt: 'Read public sources.', summaryPrompt: defaultPrompt });
+  assert.equal(b.store.systemPromptRecord(account.key), undefined, 'opening the editor does not write to SQLite');
+  await b.sync.sync([]);
+  assert.equal(b.store.promptRecord(account.key).value, legacy);
+  assert.equal(b.store.prompt(account.key), defaultPrompt);
+
+  a.store.saveSystemPrompt('Read public sources and cite them.', account.key);
+  await a.sync.sync([]);
+  b.sync.setEnabled(account, false);
+  assert.equal((await b.sync.readPrompts(account)).systemPrompt, 'Read public sources.');
+  b.sync.setEnabled(account, true);
+  assert.equal((await b.sync.readPrompts(account)).systemPrompt, 'Read public sources and cite them.');
+  assert.deepEqual(await sendLegacy({ summaryPrompt: null }), { states: [], summaryPrompt: legacy });
+
+  b.codex.chatgptAccountId = testAccountId.toUpperCase();
+  const other = await b.sync.account();
+  b.sync.setEnabled(other, true);
+  assert.equal((await b.sync.readPrompts(other)).systemPrompt, defaultSystemPrompt);
+});
+
+test('an offline system prompt survives a legacy Worker and a newer edit survives an in-flight write', async (t) => {
+  const request = workerRequest(t);
+  const a = setup(t, request);
+  const b = setup(t, request);
+  const account = await a.sync.account();
+  a.sync.setEnabled(account, true);
+  b.sync.setEnabled(account, true);
+  a.store.saveSystemPrompt('Read primary sources.', account.key);
+  a.sync.request = async () => { throw new Error('offline'); };
+  assert.match((await a.sync.sync([])).error, /saved on this device/);
+  assert.equal((await a.sync.readPrompts(account)).systemPrompt, 'Read primary sources.');
+  a.sync.request = async () => Response.json({ states: [], summaryPrompt: null });
+  assert.match((await a.sync.sync([])).error, /Could not sync all prompts/);
+  assert.ok(a.store.systemPromptRecord(account.key).pending);
+
+  a.sync.request = async (...args) => {
+    const result = await request(...args);
+    a.store.saveSystemPrompt('Read the latest primary sources.', account.key);
+    return result;
+  };
+  await a.sync.sync([]);
+  assert.equal(a.store.systemPrompt(account.key), 'Read the latest primary sources.');
+  assert.equal((await b.sync.readPrompts(account)).systemPrompt, 'Read primary sources.');
+  a.sync.request = request;
+  assert.equal((await a.sync.sync([])).error, '');
+  assert.equal(a.store.systemPromptRecord(account.key).pending, null);
+  assert.equal((await b.sync.readPrompts(account)).systemPrompt, 'Read the latest primary sources.');
 });
 
 test('offline changes survive errors and a response does not acknowledge newer edits', async (t) => {
