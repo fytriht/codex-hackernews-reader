@@ -59,18 +59,51 @@
             <button id="back-to-stories" class="back-to-stories" type="button"><span aria-hidden="true">←</span> Back to stories</button>
             <aside id="story-actions" class="story-actions" aria-label="Story actions" hidden>
               <div class="story-action-group">
-                <button id="summary-action" class="story-action" type="button" hidden></button>
+                <button id="summary-action" class="story-action" type="button" hidden>
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <defs>
+                      <path id="icon-regenerate" d="M13.5 6.5a5.5 5.5 0 1 0 0 3m0-7v4h-4"/>
+                      <rect id="icon-stop" x="3" y="3" width="10" height="10" rx="2" fill="currentColor" stroke="none"/>
+                    </defs>
+                    <use href="#icon-regenerate"/>
+                  </svg>
+                  <span>Regenerate summary</span>
+                </button>
                 <p id="summary-started" class="summary-started muted" hidden>Generated <time id="summary-started-at"></time></p>
               </div>
               <div class="story-action-group">
                 <div id="session-action" data-tooltip="">
-                  <button id="open-session" class="story-action" type="button" disabled>Open Codex session</button>
+                  <button id="open-session" class="story-action" type="button" disabled>
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                      <rect x="1.5" y="2.5" width="13" height="11" rx="2"/>
+                      <path d="M1.5 5.5h13M4.5 7.5l2 2-2 2M8.5 11.5h3"/>
+                    </svg>
+                    Open Codex session
+                  </button>
                 </div>
-                <button id="mark-read-state" class="story-action" type="button" disabled>Mark as unread</button>
+                <button id="mark-read-state" class="story-action" type="button" disabled>
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <defs>
+                      <g id="icon-unread"><rect x="1.5" y="3.5" width="13" height="9" rx="2"/><path d="m2.5 4.5 5.5 4 5.5-4"/></g>
+                      <path id="icon-read" d="m2.5 8 3.5 3.5 7.5-7.5"/>
+                    </defs>
+                    <use href="#icon-unread"/>
+                  </svg>
+                  <span>Mark as unread</span>
+                </button>
               </div>
               <div class="story-action-group">
-                <a id="original" class="story-action" target="_blank" rel="noopener noreferrer">Original article</a>
-                <a id="discussion" class="story-action" target="_blank" rel="noopener noreferrer">Hacker News discussion</a>
+                <a id="original" class="story-action" target="_blank" rel="noopener noreferrer">
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M4 1.5h5.5l4 4V13a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 13V3A1.5 1.5 0 0 1 4 1.5Z"/>
+                    <path d="M9.5 1.5v4h4M5.5 8.5h5M5.5 11.5h3"/>
+                  </svg>
+                  Original article
+                </a>
+                <a id="discussion" class="story-action" target="_blank" rel="noopener noreferrer">
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h8A2.5 2.5 0 0 1 14.5 5v4a2.5 2.5 0 0 1-2.5 2.5H6l-4.5 3V5A2.5 2.5 0 0 1 4 2.5Z"/></svg>
+                  Hacker News discussion
+                </a>
               </div>
             </aside>
           </div>

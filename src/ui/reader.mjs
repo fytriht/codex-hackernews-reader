@@ -353,8 +353,14 @@ function updateRows() {
   if (view) renderReadButton(view);
 }
 
+function setStoryAction(button, label, icon) {
+  setText(button.querySelector('span'), label);
+  button.querySelector('use').setAttribute('href', `#icon-${icon}`);
+}
+
 function renderReadButton(current) {
-  setText(readButton, current.opened && !isRead(current.story.id) ? 'Mark as read' : 'Mark as unread');
+  const markAsRead = current.opened && !isRead(current.story.id);
+  setStoryAction(readButton, markAsRead ? 'Mark as read' : 'Mark as unread', markAsRead ? 'read' : 'unread');
   readButton.disabled = !current.opened || Boolean(current.readPending || readBatch);
 }
 
@@ -683,7 +689,8 @@ function renderConversation(current, revealExisting = false) {
   const generating = running && latest.kind === 'summary';
   const stopping = generating && (latest.stopRequested || current.pending === 'stop_hn_summary');
   summaryAction.hidden = !latest;
-  setText(summaryAction, stopping ? 'Stopping…' : generating ? 'Stop generation' : 'Regenerate summary');
+  setStoryAction(summaryAction, stopping ? 'Stopping…' : generating ? 'Stop generation' : 'Regenerate summary',
+    generating ? 'stop' : 'regenerate');
   summaryAction.disabled = !latest || Boolean(stopping || current.pending || current.openingSession ||
     (!generating && (running || current.connectionError)));
   summaryAction.setAttribute('aria-description', generating ? 'Stops the current summary' : 'Starts a new Codex session');
@@ -929,7 +936,8 @@ storyActionsToggle.addEventListener('click', () => {
   }
 });
 storyActions.addEventListener('click', (event) => {
-  if (event.target !== summaryAction && event.target.closest('.story-action:not(:disabled)')) closeStoryActionsPopup(true);
+  const action = event.target.closest('.story-action:not(:disabled)');
+  if (action && action !== summaryAction) closeStoryActionsPopup(true);
 }, { capture: true });
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || event.isComposing || !storyActionsPopupOpen) return;
