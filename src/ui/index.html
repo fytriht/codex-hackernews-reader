@@ -59,14 +59,14 @@
             <button id="back-to-stories" class="back-to-stories" type="button"><span aria-hidden="true">←</span> Back to stories</button>
             <aside id="story-actions" class="story-actions" aria-label="Story actions" hidden>
               <div class="story-action-group">
+                <button id="summary-action" class="story-action" type="button" hidden></button>
+                <p id="summary-started" class="summary-started muted" hidden>Generated <time id="summary-started-at"></time></p>
+              </div>
+              <div class="story-action-group">
                 <div id="session-action" data-tooltip="">
                   <button id="open-session" class="story-action" type="button" disabled>Open Codex session</button>
                 </div>
                 <button id="mark-read-state" class="story-action" type="button" disabled>Mark as unread</button>
-              </div>
-              <div class="story-action-group">
-                <button id="summary-action" class="story-action" type="button" hidden></button>
-                <p id="summary-started" class="summary-started muted" hidden>Generated <time id="summary-started-at"></time></p>
               </div>
               <div class="story-action-group">
                 <a id="original" class="story-action" target="_blank" rel="noopener noreferrer">Original article</a>
