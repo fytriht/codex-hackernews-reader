@@ -15,6 +15,8 @@ Catch up on the top Hacker News stories in Codex Desktop. This unofficial plugin
 
 You’ll need Codex Desktop, the `codex` CLI on your PATH, and Node.js 22.13 or later. To generate summaries, sign in to Codex with an account that can use your selected model.
 
+Reader generates summaries with full local access. Commands it runs, including during background summaries, can read and write files accessible to your account.
+
 ```sh
 git clone https://github.com/fytriht/codex-hackernews-reader.git
 cd codex-hackernews-reader

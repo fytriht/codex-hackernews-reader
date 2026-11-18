@@ -290,6 +290,8 @@ test('a summary retry uses current settings in the same session and discards rer
   const [, resume] = calls[1];
   const [, turn] = calls[2];
   assert.equal(resume.threadId, 'thread-42');
+  assert.equal(resume.sandbox, 'danger-full-access');
+  assert.equal(turn.sandboxPolicy, undefined);
   assert.equal(turn.threadId, 'thread-42');
   assert.equal(resume.model, 'gpt-6.1-sol');
   assert.equal(resume.developerInstructions, 'Use web sources on retry.');

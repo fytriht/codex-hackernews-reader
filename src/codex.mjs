@@ -4,7 +4,7 @@ import { promisify } from 'node:util';
 import { defaultSystemPrompt } from './summary-prompt.mjs';
 
 const threadPermissions = {
-  sandbox: 'read-only',
+  sandbox: 'danger-full-access',
   approvalPolicy: 'on-request',
   approvalsReviewer: 'auto_review',
 };
@@ -229,7 +229,6 @@ export class CodexClient {
     }, 600_000);
     this.request('turn/start', {
       threadId, model, effort, serviceTier, clientUserMessageId: id, input: [{ type: 'text', text: prompt }],
-      sandboxPolicy: { type: 'readOnly', networkAccess: true },
       ...(serviceTier === null && { serviceTierForTurn: 'default' }),
     }).then(({ turn }) => {
       if (!active.turnId) {
