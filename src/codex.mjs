@@ -212,11 +212,17 @@ export class CodexClient {
     if (turnId) await this.request('turn/interrupt', { threadId, turnId });
   }
 
-  async run(threadId, { id, prompt }, { model, effort, serviceTier }, onEvent) {
+  async run(threadId, { id, prompt }, { model, effort, serviceTier }, onEvent, stopRequested = () => false) {
     if (this.active.has(threadId)) throw new Error('This session is already generating a response.');
     const active = { onEvent, model };
     const done = new Promise((resolve, reject) => Object.assign(active, { resolve, reject }));
     this.active.set(threadId, active);
+    // Another Reader process can request a stop. Only the writer can interrupt this turn.
+    const stopTimer = setInterval(() => {
+      if (!active.turnId || !stopRequested()) return;
+      clearInterval(stopTimer);
+      this.interrupt(threadId, active.turnId).catch(active.reject);
+    }, 300);
     const timer = setTimeout(() => {
       this.interrupt(threadId, active.turnId).catch(() => {});
       active.reject(new Error('Codex timed out. You can retry in this session.'));
@@ -234,6 +240,7 @@ export class CodexClient {
     try {
       return await done;
     } finally {
+      clearInterval(stopTimer);
       clearTimeout(timer);
       this.active.delete(threadId);
     }

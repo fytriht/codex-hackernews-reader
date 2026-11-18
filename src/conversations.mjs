@@ -49,6 +49,11 @@ export class ReaderConversations {
     return this.snapshot(id);
   }
 
+  stop(id, runId) {
+    this.store.requestStop(id, runId);
+    return this.read(id);
+  }
+
   async openSession(id, launch = openCodexSession) {
     const { thread_id: threadId } = this.store.story(id);
     const latest = this.store.latestRun(id);
@@ -165,14 +170,16 @@ export class ReaderConversations {
     const writer = this.createWriter();
     this.writers.add(writer);
     let threadId;
-    let turn;
+    let turn = { status: 'interrupted' };
     let finishedAt;
     try {
       const story = this.store.story(run.story_id);
       const model = run.kind === 'summary' ? this.store.summaryModel() : defaultSummaryModel;
       const options = { ...await writer.modelOptions(model), systemPrompt };
-      threadId = await this.prepareThread(run, story, writer, options);
-      turn = await this.generateTurn(run, writer, threadId, options);
+      if (!this.store.stopRequested(run.id)) {
+        threadId = await this.prepareThread(run, story, writer, options);
+        if (!this.store.stopRequested(run.id)) turn = await this.generateTurn(run, writer, threadId, options);
+      }
       finishedAt = Date.now();
     } finally {
       await writer.release();
@@ -242,7 +249,7 @@ export class ReaderConversations {
       } else if (method === 'item/reasoning/summaryTextDelta') {
         this.store.recordProgress(run.id, `${params.itemId}/${params.summaryIndex}`, 'note', params.delta, true);
       }
-    }).catch((error) => {
+    }, () => this.store.stopRequested(run.id)).catch((error) => {
       if (rerouted) return rejectedTurn;
       throw error;
     });

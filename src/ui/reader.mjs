@@ -26,11 +26,11 @@ const storyTitle = el('story-title');
 const storyControls = el('story-controls');
 const storyActions = el('story-actions');
 const storyActionsToggle = el('toggle-story-actions');
-const summaryGenerated = el('summary-generated');
-const summaryGeneratedAt = el('summary-generated-at');
+const summaryStarted = el('summary-started');
+const summaryStartedAt = el('summary-started-at');
 const sessionAction = el('session-action');
 const sessionButton = el('open-session');
-const regenerateButton = el('regenerate-summary');
+const summaryAction = el('summary-action');
 const readButton = el('mark-read-state');
 const viewButtons = { all: el('show-all'), unread: el('show-unread'), today: el('show-today') };
 const bulkReadDescriptions = {
@@ -612,13 +612,11 @@ function renderReplyPart(rendered, part, markdown, done, animate) {
 }
 
 function renderSummaryTime(current) {
-  const { id, completedAt } = current?.turns.findLast((turn) => turn.kind === 'summary') ?? {};
-  const hasTimestamp = Number.isFinite(completedAt) &&
-    [...current.parts.values()].some((part) => part.runId === id && part.text.trim());
-  summaryGenerated.hidden = !hasTimestamp;
-  if (!hasTimestamp) return;
-  summaryGeneratedAt.dateTime = new Date(completedAt).toISOString();
-  setText(summaryGeneratedAt, `${summaryDate.format(completedAt)}, ${summaryTime.format(completedAt)}`);
+  const startedAt = current?.turns.findLast((turn) => turn.kind === 'summary')?.startedAt;
+  summaryStarted.hidden = !Number.isFinite(startedAt);
+  if (summaryStarted.hidden) return;
+  summaryStartedAt.dateTime = new Date(startedAt).toISOString();
+  setText(summaryStartedAt, `${summaryDate.format(startedAt)}, ${summaryTime.format(startedAt)}`);
 }
 
 function renderConversation(current) {
@@ -645,7 +643,13 @@ function renderConversation(current) {
       : running ? 'Available when Codex finishes the reply.'
         : !current.threadId ? 'No Codex session is available for this story.' : '';
   sessionButton.disabled = Boolean(sessionUnavailable);
-  regenerateButton.disabled = !latest || Boolean(running || current.pending || current.openingSession || current.connectionError);
+  const generating = running && latest.kind === 'summary';
+  const stopping = generating && (latest.stopRequested || current.pending === 'stop_hn_summary');
+  summaryAction.hidden = !latest;
+  setText(summaryAction, stopping ? 'Stopping…' : generating ? 'Stop generation' : 'Regenerate summary');
+  summaryAction.disabled = !latest || Boolean(stopping || current.pending || current.openingSession ||
+    (!generating && (running || current.connectionError)));
+  summaryAction.setAttribute('aria-description', generating ? 'Stops the current summary' : 'Starts a new Codex session');
   setTooltip(sessionAction, sessionUnavailable);
   if (sessionUnavailable) sessionButton.setAttribute('aria-description', sessionUnavailable);
   else sessionButton.removeAttribute('aria-description');
@@ -764,7 +768,8 @@ function renderMessages(current) {
     });
     rendered.reply.hidden = !hasVisibleAnswer;
     rendered.notice.hidden = !isFailed(turn);
-    if (!rendered.notice.hidden) setText(rendered.error, turn.error || 'This response was interrupted.');
+    if (!rendered.notice.hidden) setText(rendered.error, turn.status === 'interrupted' && turn.stopRequested
+      ? 'Summary generation stopped.' : turn.error || 'This response was interrupted.');
   }
   const turnIds = new Set(turns.map(({ id }) => id));
   for (const [id, rendered] of current.rendered) {
@@ -886,7 +891,7 @@ storyActionsToggle.addEventListener('click', () => {
   }
 });
 storyActions.addEventListener('click', (event) => {
-  if (event.target.closest('.story-action:not(:disabled)')) closeStoryActionsPopup(true);
+  if (event.target !== summaryAction && event.target.closest('.story-action:not(:disabled)')) closeStoryActionsPopup(true);
 }, { capture: true });
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || event.isComposing || !storyActionsPopupOpen) return;
@@ -913,9 +918,11 @@ el('retry-connection').addEventListener('click', () => {
   else updateConversation(view, 'open_hn_story');
 });
 readButton.addEventListener('click', () => { if (view) changeRead(view, !isRead(view.story.id)); });
-regenerateButton.addEventListener('click', () => {
-  if (!view || regenerateButton.disabled) return;
-  updateConversation(view, 'regenerate_hn_summary', { previousId: view.turns.at(-1).id, requestId: crypto.randomUUID() });
+summaryAction.addEventListener('click', () => {
+  const latest = view?.turns.at(-1);
+  if (!latest || summaryAction.disabled) return;
+  if (latest.status === 'running') updateConversation(view, 'stop_hn_summary', { runId: latest.id });
+  else updateConversation(view, 'regenerate_hn_summary', { previousId: latest.id, requestId: crypto.randomUUID() });
 });
 sessionButton.addEventListener('click', async () => {
   const current = view;

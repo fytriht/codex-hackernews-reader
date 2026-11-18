@@ -34,8 +34,8 @@ const summary = [
   '- **性能比较需要看测试范围。** 评论者指出，性能数据只覆盖特定界面工作和渲染场景。\n- **GPL 许可证影响采用。** 采用前需要结合许可证和具体使用场景判断。\n- **无障碍与兼容性引起担忧。** 评论者关注屏幕阅读器支持和现有应用迁移成本。',
 ].join('\n\n');
 const reads = new Map();
-const regenerations = new Map();
-const sampleCompletedAt = Date.now() - 15 * 60_000;
+const summaryRuns = new Map();
+const previewDurationMs = 5_000;
 let sequence = 1;
 let summaryPrompt = defaultPrompt;
 let systemPrompt = defaultSystemPrompt;
@@ -63,20 +63,24 @@ function listIssue(date = utcDate()) {
   return { date, requestedDate: date, latest, stories };
 }
 
+function startSummary(storyId, id = crypto.randomUUID(), threadId = `preview-${storyId}-${id}`) {
+  const previous = summaryRuns.get(storyId);
+  const text = previous && previous.threadId !== threadId ? `这是在新会话中重新生成的预览摘要。\n\n${summary}` : previous?.text ?? summary;
+  summaryRuns.set(storyId, { id, threadId, seq: ++sequence, startedAt: Date.now(), text });
+}
+
 function conversation(storyId, after = 0) {
-  const run = regenerations.get(storyId);
-  const id = run?.id ?? 'summary';
-  const running = run && Date.now() < run.readyAt;
-  const seq = run?.seq ?? 1;
-  const text = run ? `这是在新会话中重新生成的预览摘要。\n\n${summary}` : summary;
+  const { id, threadId, seq, startedAt, stopRequested, text } = summaryRuns.get(storyId);
+  const end = startedAt + previewDurationMs;
+  const status = stopRequested ? 'interrupted' : Date.now() < end ? 'running' : 'completed';
+  const completed = status === 'completed';
   return {
-    cursor: running ? after : Math.max(after, seq),
-    threadId: `preview-${storyId}-${id}`,
+    cursor: completed ? Math.max(after, seq) : after,
+    threadId,
     turns: [{
-      id, kind: 'summary', status: running ? 'running' : 'completed',
-      completedAt: running ? null : run?.readyAt ?? sampleCompletedAt,
+      id, kind: 'summary', status, startedAt, stopRequested, completedAt: completed ? end : null,
     }],
-    events: !running && after < seq ? [{ seq, kind: 'final', runId: id, itemId: 'message', text }] : [],
+    events: completed && after < seq ? [{ seq, kind: 'final', runId: id, itemId: 'message', text }] : [],
   };
 }
 
@@ -85,6 +89,7 @@ const tools = {
   list_hn_issue: ({ date }) => listIssue(date),
   open_hn_story({ storyId }) {
     reads.set(storyId, true);
+    if (!summaryRuns.has(storyId)) startSummary(storyId);
     return conversation(storyId);
   },
   get_hn_conversation: ({ storyId, after }) => conversation(storyId, after),
@@ -92,7 +97,19 @@ const tools = {
     const latest = conversation(storyId).turns[0];
     if (latest.id === requestId) return conversation(storyId);
     if (latest.status === 'running' || latest.id !== previousId) throw new Error('This summary has changed. Reload the summary.');
-    regenerations.set(storyId, { id: requestId, seq: ++sequence, readyAt: Date.now() + 800 });
+    startSummary(storyId, requestId);
+    return conversation(storyId);
+  },
+  stop_hn_summary({ storyId, runId }) {
+    const latest = conversation(storyId).turns[0];
+    if (latest.id === runId && latest.status === 'running') summaryRuns.get(storyId).stopRequested = true;
+    return conversation(storyId);
+  },
+  retry_hn_turn({ storyId, failedId, requestId }) {
+    const latest = conversation(storyId).turns[0];
+    if (latest.id === requestId) return conversation(storyId);
+    if (latest.id !== failedId || latest.status !== 'interrupted') throw new Error('This response has changed. Reload the session.');
+    startSummary(storyId, requestId, summaryRuns.get(storyId).threadId);
     return conversation(storyId);
   },
   set_hn_story_read({ storyId, read }) {

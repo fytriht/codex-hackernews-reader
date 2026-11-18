@@ -62,6 +62,7 @@ export class ReaderStore {
       if (!columns.some(({ name }) => name === 'started_at')) this.db.exec('ALTER TABLE runs ADD COLUMN started_at INTEGER');
       if (!columns.some(({ name }) => name === 'duration_ms')) this.db.exec('ALTER TABLE runs ADD COLUMN duration_ms INTEGER');
       if (!columns.some(({ name }) => name === 'starts_session')) this.db.exec('ALTER TABLE runs ADD COLUMN starts_session INTEGER NOT NULL DEFAULT 0');
+      if (!columns.some(({ name }) => name === 'stop_requested')) this.db.exec('ALTER TABLE runs ADD COLUMN stop_requested INTEGER NOT NULL DEFAULT 0');
     });
   }
 
@@ -380,6 +381,15 @@ export class ReaderStore {
     this.db.prepare('UPDATE runs SET turn_id = ? WHERE id = ? AND owner = ?').run(turnId, run.id, run.owner);
   }
 
+  requestStop(storyId, runId) {
+    this.db.prepare(`UPDATE runs SET stop_requested = 1
+      WHERE story_id = ? AND id = ? AND kind = 'summary' AND status = 'running'`).run(storyId, runId);
+  }
+
+  stopRequested(runId) {
+    return Boolean(this.db.prepare('SELECT stop_requested FROM runs WHERE id = ?').get(runId)?.stop_requested);
+  }
+
   record(runId, itemId, kind, text) {
     if (!text && kind === 'delta') return;
     if (kind === 'delta') {
@@ -423,7 +433,8 @@ export class ReaderStore {
     return this.transaction(() => {
       const story = this.story(id);
       const start = this.sessionStartRow(id);
-      const turns = this.db.prepare(`SELECT id, kind, prompt, status, error, duration_ms AS durationMs,
+      const turns = this.db.prepare(`SELECT id, kind, prompt, status, error, started_at AS startedAt,
+        stop_requested AS stopRequested, duration_ms AS durationMs,
         CASE WHEN status = 'completed' THEN started_at + duration_ms END AS completedAt FROM runs
         WHERE story_id = ? AND rowid >= ? ORDER BY rowid`).all(id, start);
       const events = this.db.prepare(`SELECT seq, run_id AS runId, item_id AS itemId, events.kind, text FROM events

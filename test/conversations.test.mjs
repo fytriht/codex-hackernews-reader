@@ -136,6 +136,61 @@ test('opening a story twice starts one summary, which streams deltas and reconci
   assert.deepEqual(started, [['thread-42', 'summary', 'gpt-6.1-sol']]);
 });
 
+test('a stop requested before the thread is ready prevents the summary turn from starting', async (t) => {
+  const store = setup(t);
+  const thread = Promise.withResolvers();
+  const preparing = Promise.withResolvers();
+  const reader = new ReaderConversations(store, { archive: async () => {} }, () => ({
+    modelOptions: async (model) => ({ model }),
+    newThread: () => { preparing.resolve(); return thread.promise; },
+    release: async () => {},
+  }));
+  const [summary] = reader.open(story.id).turns;
+  await preparing.promise;
+  reader.stop(story.id, summary.id);
+  thread.resolve('thread-42');
+  await reader.tasks.get(story.id);
+  const stopped = reader.read(story.id);
+  assert.equal(stopped.turns[0].status, 'interrupted');
+  assert.equal(stopped.turns[0].startedAt, summary.startedAt);
+  assert.deepEqual(stopped.events, []);
+});
+
+test('a second reader can stop the requested turn while Codex is returning its ID', async (t) => {
+  const store = setup(t);
+  const client = new CodexClient('.');
+  const starting = Promise.withResolvers();
+  const ack = Promise.withResolvers();
+  const interrupts = [];
+  client.modelOptions = async (model) => ({ model });
+  client.newThread = async () => 'thread-42';
+  client.request = async (method, params) => {
+    if (method === 'turn/start') {
+      starting.resolve();
+      return ack.promise;
+    }
+    assert.equal(method, 'turn/interrupt');
+    interrupts.push(params);
+    client.receive({ method: 'turn/completed', params: {
+      threadId: params.threadId, turn: { id: params.turnId, status: 'interrupted' },
+    } });
+    return {};
+  };
+  const owner = new ReaderConversations(store, { archive: async () => {} }, () => client);
+  const other = new ReaderConversations(store, {});
+  const [summary] = owner.open(story.id).turns;
+  await starting.promise;
+  other.stop(story.id, summary.id);
+  other.stop(story.id, summary.id);
+  ack.resolve({ turn: { id: 'turn-42' } });
+  await owner.tasks.get(story.id);
+  assert.deepEqual(interrupts, [{ threadId: 'thread-42', turnId: 'turn-42' }]);
+  assert.equal(other.read(story.id).turns[0].status, 'interrupted');
+  const next = store.regenerate(story.id, summary.id, 'new-owner', requestId);
+  other.stop(story.id, summary.id);
+  assert.equal(store.stopRequested(next.id), false);
+});
+
 test('an expired run restores a completed turn instead of generating another one', async (t) => {
   const store = setup(t);
   const run = store.open(story.id, 'stopped-process');
@@ -155,6 +210,7 @@ test('an expired run restores a completed turn instead of generating another one
   assert.equal(restored.threadId, 'thread-42');
   assert.equal(restored.turns[0].status, 'completed');
   assert.equal(restored.turns[0].completedAt, null);
+  assert.equal(restored.turns[0].startedAt, run.started_at);
   assert.equal(restored.events[0].text, '已完成');
   assert.deepEqual(restored.progress.map(({ text }) => text), ['核对来源']);
 });
@@ -346,7 +402,8 @@ test('the summary archives after releasing its writer and Desktop opens the rest
       return writerStopped.promise;
     },
   }));
-  reader.open(story.id);
+  const [summary] = reader.open(story.id).turns;
+  assert.equal(summary.startedAt, finishedAt - 1_000);
   await releasing.promise;
   const launch = async (threadId) => calls.push(['launch', threadId]);
   await assert.rejects(reader.openSession(story.id, launch), /Wait for Codex to finish/);
@@ -359,6 +416,7 @@ test('the summary archives after releasing its writer and Desktop opens the rest
   archived.resolve();
   await reader.tasks.get(story.id);
   assert.equal(reader.read(story.id).turns[0].completedAt, finishedAt);
+  assert.equal(reader.read(story.id).turns[0].startedAt, summary.startedAt);
   await reader.openSession(story.id, launch);
   assert.deepEqual(calls, [['archive', requestId], ['unarchive', requestId], ['launch', requestId]]);
 });

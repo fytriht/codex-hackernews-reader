@@ -158,6 +158,9 @@ appTool('regenerate_hn_summary', 'Regenerate summary in a new session', { storyI
     const account = await readSync.account();
     return conversations.regenerate(storyId, previousId, requestId, account.key, await readSync.readPrompts(account));
   }, generate);
+appTool('stop_hn_summary', 'Stop summary generation', { storyId, runId: requestId },
+  ({ storyId, runId }) => conversations.stop(storyId, runId),
+  { readOnlyHint: false, destructiveHint: false, openWorldHint: false });
 appTool('get_hn_conversation', 'Read conversation and updates', {
   storyId, after: z.number().int().nonnegative().optional(), refresh: z.boolean().optional(),
 }, ({ storyId, after, refresh }) => {
