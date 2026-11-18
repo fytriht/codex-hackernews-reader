@@ -198,7 +198,7 @@ a { color: var(--link); text-underline-offset: 3px; cursor: default; }
 .story-action svg { color: color-mix(in srgb, var(--text), var(--muted)); stroke-width: 1.15; }
 .story-action:not(:disabled):hover { background: var(--hover); }
 .story-action:focus-visible { outline-offset: -2px; }
-.summary-started { padding: 0 9px 4px; padding-inline-start: calc(9px + 16px + 8px); line-height: 1.5; }
+.summary-started { padding: 0 9px 4px; line-height: 1.5; }
 .story-action-group + .story-action-group { position: relative; margin-top: 4px; padding-top: 5px; }
 .story-action-group + .story-action-group::before { position: absolute; inset: 0 9px auto; height: 1px; background: var(--line); content: ''; }
 #open-session:disabled { pointer-events: none; }
