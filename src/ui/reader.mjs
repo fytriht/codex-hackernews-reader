@@ -66,6 +66,7 @@ const openedInUnread = new Set();
 let mode = 'all';
 let readBatch;
 let undoReadBatch;
+let bulkFeedbackTimer;
 let view;
 let pollTimer;
 let visibleSummaryStart;
@@ -387,8 +388,20 @@ function renderReadingControls() {
 }
 
 function showBulkFeedback(message) {
+  clearTimeout(bulkFeedbackTimer);
   el('bulk-read-feedback').hidden = !message;
   text('bulk-read-status', message);
+}
+
+function dismissBulkFeedback() {
+  const hadFocus = document.activeElement === undoReadButton;
+  undoReadBatch = undefined;
+  showBulkFeedback('');
+  renderReadingControls();
+  if (hadFocus) {
+    const target = bulkReadButton.disabled ? viewButtons[mode] : bulkReadButton;
+    target.focus({ preventScroll: true });
+  }
 }
 
 function forgetBulkUndo(id) {
@@ -419,6 +432,7 @@ async function changeReadBatch(ids, read, source) {
     const count = `${changedIds.length} ${changedIds.length === 1 ? 'story' : 'stories'}`;
     const action = read ? 'marked as read' : 'restored to unread';
     showBulkFeedback(`${count} ${action} · ${viewButtons[source].textContent}`);
+    bulkFeedbackTimer = setTimeout(dismissBulkFeedback, 5_000);
   } catch (error) {
     showBulkFeedback(error.message);
   } finally {
