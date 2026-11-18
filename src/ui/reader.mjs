@@ -159,7 +159,7 @@ function unreadStoryIds(source) {
 }
 
 function updatePreloadWindow() {
-  const ids = document.hidden || readBatch ? [] : nextUnreadStories(editionsForView(mode), view, isRead);
+  const ids = mode === 'today' || document.hidden || readBatch ? [] : nextUnreadStories(editionsForView(mode), view, isRead);
   preloader.setWindow(ids);
 }
 
