@@ -488,8 +488,26 @@ function showStory(current) {
   schedulePoll(current, current.opened);
 }
 
+function selectedStoryButton() {
+  const feed = mode === 'today' ? el('today-feed') : timelineFeed;
+  return feed.querySelector('.story[aria-pressed="true"]');
+}
+
+function returnToList() {
+  view.scrollTop = detail.scrollTop;
+  const state = views[mode];
+  state.detailOpen = false;
+  el('workspace').removeAttribute('data-detail-open');
+  renderStoryActions();
+  listPane.scrollTop = state.scrollTop;
+}
+
 function showMode(next) {
-  if (mode === next) return;
+  if (mode === next) {
+    if (narrow.matches && views[mode].detailOpen) returnToList();
+    selectedStoryButton()?.scrollIntoView({ block: 'center', container: 'nearest' });
+    return;
+  }
   const previous = views[mode];
   if (!narrow.matches || !previous.detailOpen) previous.scrollTop = listPane.scrollTop;
   if (view && (!narrow.matches || previous.detailOpen)) view.scrollTop = detail.scrollTop;
@@ -848,16 +866,9 @@ undoReadButton.addEventListener('click', () => {
 });
 el('back-to-stories').addEventListener('click', () => {
   if (!view) return;
-  view.scrollTop = detail.scrollTop;
-  const state = views[mode];
-  state.detailOpen = false;
-  el('workspace').removeAttribute('data-detail-open');
-  renderStoryActions();
-  listPane.scrollTop = state.scrollTop;
+  returnToList();
   const edition = timelineEditions.get(view.date);
-  const body = mode === 'today' ? todayBody : edition?.body;
-  const selected = body?.stories.querySelector('.story[aria-pressed="true"]');
-  const target = [selected, edition?.heading, el('show-all-stories')].find((element) => element?.getClientRects().length)
+  const target = [selectedStoryButton(), edition?.heading, el('show-all-stories')].find((element) => element?.getClientRects().length)
     ?? viewButtons[mode];
   target.focus({ preventScroll: true });
 });
