@@ -171,6 +171,13 @@ const tools = {
   open_hn_session() {
     throw new Error('Codex sessions are available from the desktop plugin.');
   },
+  send_hn_followup({ storyId, threadId }) {
+    const session = conversation(storyId);
+    if (session.threadId !== threadId || session.turns[0].status !== 'completed') {
+      throw new Error('Available when Codex finishes the summary.');
+    }
+    return { opened: true, notice: 'Preview only. Use the desktop plugin to send to Codex.' };
+  },
 };
 
 const app = {

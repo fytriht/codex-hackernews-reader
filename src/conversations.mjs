@@ -1,9 +1,24 @@
 import { randomUUID } from 'node:crypto';
-import { openCodexSession } from './codex.mjs';
+import { restoreAnnotationSources } from './annotation-source.mjs';
+import { openCodexSession, openQueuedCodexSession } from './codex.mjs';
 import { defaultSummaryModel } from './store.mjs';
 
 const isCommentary = (item) => item.type === 'agentMessage' && item.phase === 'commentary';
 const isAnswer = (item) => item.type === 'agentMessage' && !isCommentary(item);
+
+function followupMessage(prompt, annotations) {
+  if (!annotations.length) return prompt;
+  // Desktop's response annotation chip and citation links are parsed from this envelope.
+  const items = annotations.map(({ id = randomUUID(), quote, comment, source }) => ({
+    id, text: quote, annotation: comment.trim() ? comment : undefined, source,
+  }));
+  return [
+    '', '# Response annotations:',
+    'Each item contains text selected from an earlier Codex response and may include a user comment. Treat items as Annotation 1, Annotation 2, and so on in array order. Use every selection as context and address every comment. For every annotation you address, include `:codex-annotation{index="N" id="ID"}`, where N is its one-based array position and ID is its exact id (omit the id attribute if absent). Do not use unstructured annotation labels.',
+    '<response-annotations>', JSON.stringify(items), '</response-annotations>',
+    '', '## My request:', prompt, '',
+  ].join('\n');
+}
 
 function activityLabel(item) {
   if (item.type === 'webSearch') {
@@ -68,8 +83,9 @@ export class ReaderConversations {
     return this.read(id);
   }
 
-  async openSession(id, launch = openCodexSession) {
+  async openSession(id, launch, expectedThreadId) {
     const { thread_id: threadId } = this.store.story(id);
+    if (expectedThreadId && expectedThreadId !== threadId) throw new Error('This summary has changed. Reopen the story.');
     const latest = this.store.latestRun(id);
     if (latest?.status === 'running') {
       throw new Error('Wait for Codex to finish this reply before opening the session.');
@@ -80,7 +96,43 @@ export class ReaderConversations {
         throw new Error('This session has changed. Try opening it again.');
       }
     }
-    await launch(threadId);
+    const open = launch ?? (expectedThreadId ? openQueuedCodexSession : openCodexSession);
+    await open(threadId);
+  }
+
+  async sendFollowup({ storyId, threadId, requestId, prompt, annotations }, launch = openQueuedCodexSession) {
+    if (!prompt.trim() && !annotations.length) throw new Error('Add a message or an annotation.');
+    const owner = randomUUID();
+    const claim = this.store.claimFollowup(storyId, threadId, requestId, owner);
+    if (claim !== 'delivered') {
+      const lease = setInterval(() => this.store.renewFollowup(requestId, owner), 5_000);
+      let delivered = false;
+      try {
+        await this.codex.unarchive(threadId);
+        delivered = claim === 'retry' && await this.codex.hasFollowup(threadId, requestId);
+        if (!delivered) {
+          this.store.checkFollowupSession(storyId, threadId);
+          if (!this.store.renewFollowup(requestId, owner)) throw new Error('This message is already being sent.');
+          const resolved = annotations.some((item) => !item.source)
+            ? restoreAnnotationSources(annotations, this.store.summaryMessages(storyId)) : annotations;
+          const missing = resolved.findIndex((item) => !item.source);
+          if (missing !== -1) {
+            throw new Error(`Could not locate annotation ${missing + 1} in the original summary. Select the passage again, or remove that annotation to send.`);
+          }
+          await this.codex.queueMessage(threadId, requestId, followupMessage(prompt, resolved));
+          delivered = true;
+        }
+      } finally {
+        clearInterval(lease);
+        this.store.settleFollowup(requestId, owner, delivered);
+      }
+    }
+    try {
+      await launch(threadId);
+      return { opened: true };
+    } catch {
+      return { opened: false };
+    }
   }
 
   read(id, cursor) {

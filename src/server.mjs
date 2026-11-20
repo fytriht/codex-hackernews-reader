@@ -149,10 +149,19 @@ appTool('set_hn_stories_read', 'Set read state for multiple stories', {
   { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
 appTool('sync_hn_read_state', 'Sync story read status', { storyIds: z.array(storyId).max(maxQueryIds) },
   ({ storyIds }) => readSync.sync([...new Set(storyIds)]), generate);
-appTool('open_hn_session', 'Open Codex session', { storyId }, async ({ storyId }) => {
-  await conversations.openSession(storyId);
+appTool('open_hn_session', 'Open Codex session', { storyId, threadId: requestId.optional() }, async ({ storyId, threadId }) => {
+  await conversations.openSession(storyId, undefined, threadId);
   return {};
 }, { readOnlyHint: false, destructiveHint: false, openWorldHint: false });
+appTool('send_hn_followup', 'Send to the summary’s Codex session', {
+  storyId, threadId: requestId, requestId, prompt: z.string(),
+  annotations: z.array(z.object({
+    id: requestId.optional(), quote: z.string().refine((value) => value.trim().length > 0), comment: z.string(),
+    source: z.object({
+      messageId: z.string().min(1), startOffset: z.number().int().nonnegative(), endOffset: z.number().int().positive(),
+    }).refine(({ startOffset, endOffset }) => endOffset > startOffset).optional(),
+  })),
+}, (args) => conversations.sendFollowup(args), generate);
 appTool('retry_hn_turn', 'Retry in the same session', { storyId, requestId, failedId: requestId },
   async ({ storyId, requestId, failedId }) => {
     const account = await readSync.account();

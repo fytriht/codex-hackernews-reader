@@ -13,15 +13,26 @@ function threadModel({ model, serviceTier, effort }) {
   return { model, serviceTier, ...(effort && { config: { model_reasoning_effort: effort } }) };
 }
 
-export async function openCodexSession(threadId, run = promisify(execFile)) {
+async function launchSession(threadId, wakeQueue, run = promisify(execFile)) {
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(threadId ?? '')) {
     throw new Error('This story does not have a Codex session yet.');
   }
   try {
-    await run('/usr/bin/open', ['-b', 'com.openai.codex', `codex://threads/${threadId}`], { timeout: 10_000 });
+    // A cached Desktop chat can open without reloading its externally updated queue.
+    const urls = wakeQueue ? [`codex://threads/wake/${threadId}`] : [];
+    urls.push(`codex://threads/${threadId}`);
+    await run('/usr/bin/open', ['-b', 'com.openai.codex', ...urls], { timeout: 10_000 });
   } catch {
     throw new Error('Could not open this session in Codex Desktop.');
   }
+}
+
+export function openCodexSession(threadId, run) {
+  return launchSession(threadId, false, run);
+}
+
+export function openQueuedCodexSession(threadId, run) {
+  return launchSession(threadId, true, run);
 }
 
 export class CodexClient {
@@ -206,6 +217,24 @@ export class CodexClient {
       cursor = page.nextCursor;
     } while (cursor);
     return turns;
+  }
+
+  queueMessage(threadId, requestId, text) {
+    return this.request('thread/queue/add', {
+      threadId, clientUserMessageId: requestId, input: [{ type: 'text', text }],
+    });
+  }
+
+  async hasFollowup(threadId, requestId) {
+    let cursor;
+    do {
+      const page = await this.request('thread/queue/list', { threadId, cursor });
+      if (page.data.some((item) => item.clientUserMessageId === requestId)) return true;
+      cursor = page.nextCursor;
+    } while (cursor);
+    // Desktop may already have consumed the queue entry after an interrupted tool call.
+    const history = await this.history(threadId);
+    return history.some((turn) => turn.items?.some((item) => item.type === 'userMessage' && item.clientId === requestId));
   }
 
   async interrupt(threadId, turnId) {

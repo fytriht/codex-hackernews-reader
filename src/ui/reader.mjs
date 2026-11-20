@@ -1,18 +1,17 @@
 import { createApp } from '#reader-host';
-import { cjkFriendly } from '@mdit/plugin-cjk-friendly';
+import { readerMarkdown } from '../annotation-source.mjs';
 import DOMPurify from 'dompurify';
-import MarkdownIt from 'markdown-it';
 import remend from 'remend';
 import { createSmoothStream, createSourceSync } from 'smooth-stream-text';
 import { displayDate, formatSummaryTime, moveDate, recentDates, utcDate } from '../dates.mjs';
 import { nextUnreadStories, StoryPreloader } from '../preload.mjs';
 import { maxQueryIds } from '../read-sync-protocol.mjs';
 import { mountTooltips } from './tooltip.mjs';
+import { mountFollowupComposer } from './followup.mjs';
 
 const app = createApp();
 const preloader = new StoryPreloader((storyIds) => call('preload_hn_stories', { storyIds }));
-const setTooltip = mountTooltips(document.querySelector('.reader'));
-const replyMarkdown = new MarkdownIt({ html: true, linkify: true }).use(cjkFriendly);
+const setTooltip = mountTooltips(document.body);
 const el = (id) => document.getElementById(id);
 const listPane = el('issue-scroll');
 const detail = el('detail');
@@ -21,6 +20,8 @@ const timelineFeed = el('timeline-feed');
 const timelineEditions = new Map();
 const editionDate = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 const messages = el('messages');
+const replyParts = new WeakMap();
+const composer = mountFollowupComposer({ detail, messages, call, replyParts });
 const storyToolbar = el('story-toolbar');
 const storyTitle = el('story-title');
 const storyControls = el('story-controls');
@@ -504,11 +505,14 @@ function showStory(current) {
   view = current;
   el('workspace').toggleAttribute('data-detail-open', views[mode].detailOpen && Boolean(current));
   el('welcome').hidden = Boolean(current);
-  detail.hidden = !current;
+  el('story-pane').hidden = !current;
   setText(storyTitle, current?.story.title ?? '');
   renderStoryActions();
   renderStoryTitleTooltip();
-  if (!current) return;
+  if (!current) {
+    composer.update(undefined);
+    return;
+  }
 
   current.messageNodes = undefined;
   const { story } = current;
@@ -527,6 +531,7 @@ function selectedStoryButton() {
 }
 
 function returnToList() {
+  composer.dismiss();
   view.scrollTop = detail.scrollTop;
   const state = views[mode];
   state.detailOpen = false;
@@ -571,7 +576,7 @@ function applyConversation(current, data, reset = false) {
     if (event.kind === 'remove') current.parts.delete(key);
     else {
       const previous = event.kind === 'delta' ? current.parts.get(key)?.text ?? '' : '';
-      current.parts.set(key, { runId: event.runId, text: previous + event.text, final: event.kind === 'final' });
+      current.parts.set(key, { runId: event.runId, itemId: event.itemId, text: previous + event.text, final: event.kind === 'final' });
     }
   }
   current.cursor = data.cursor;
@@ -586,7 +591,7 @@ function applyConversation(current, data, reset = false) {
 }
 
 function renderMarkdown(body, markdown) {
-  const fragment = DOMPurify.sanitize(replyMarkdown.render(markdown), {
+  const fragment = DOMPurify.sanitize(readerMarkdown.render(markdown), {
     RETURN_DOM_FRAGMENT: true,
     ALLOWED_TAGS: ['a', 'p', 'br', 'strong', 'em', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'table', 'thead', 'tbody', 'tr', 'th', 'td'],
     ALLOWED_ATTR: ['href'],
@@ -664,6 +669,7 @@ function renderSummaryTime() {
 
 function renderConversation(current, revealExisting = false) {
   if (current !== view) return;
+  composer.update(current);
   renderSummaryTime();
   const renderKey = JSON.stringify([current.cursor, current.turns, current.progress, current.checking]);
   if (current.renderKey !== renderKey) {
@@ -797,7 +803,8 @@ function renderMessages(current, revealExisting) {
       const done = turn.status !== 'running' || output.final;
       const animate = !done || (!part && current.activeRunId === turn.id && !isFailed(turn));
       if (!part) {
-        part = { body: node('div', 'reply-body'), markdown: '' };
+        part = { body: node('div', 'reply-body'), messageId: output.itemId, markdown: '' };
+        replyParts.set(part.body, part);
         rendered.reply.append(part.body);
         rendered.parts.set(key, part);
       }

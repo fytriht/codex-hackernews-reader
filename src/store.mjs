@@ -41,6 +41,10 @@ export class ReaderStore {
         UNIQUE(run_id, item_id)
       );
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS followup_requests (
+        id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, delivered INTEGER NOT NULL DEFAULT 0,
+        owner TEXT, lease_until INTEGER NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS read_sync_accounts (
         account TEXT PRIMARY KEY, enabled INTEGER NOT NULL, generation TEXT NOT NULL,
         lease TEXT, lease_until INTEGER
@@ -299,6 +303,38 @@ export class ReaderStore {
     return this.db.prepare('SELECT * FROM runs WHERE story_id = ? ORDER BY rowid DESC LIMIT 1').get(id);
   }
 
+  checkFollowupSession(storyId, threadId) {
+    if (this.story(storyId).thread_id !== threadId) throw new Error('This summary has changed. Reopen the story.');
+    const runs = this.runs(storyId);
+    if (runs.at(-1)?.status === 'running' || !runs.some((run) => run.kind === 'summary' && run.status === 'completed')) {
+      throw new Error('Available when Codex finishes the summary.');
+    }
+  }
+
+  claimFollowup(storyId, threadId, requestId, owner) {
+    return this.transaction(() => {
+      this.checkFollowupSession(storyId, threadId);
+      const previous = this.db.prepare('SELECT * FROM followup_requests WHERE id = ?').get(requestId);
+      if (previous && previous.thread_id !== threadId) throw new Error('This message belongs to another session.');
+      if (previous?.delivered) return 'delivered';
+      if (previous?.lease_until > Date.now()) throw new Error('This message is already being sent.');
+      this.db.prepare(`INSERT INTO followup_requests (id, thread_id, owner, lease_until) VALUES (?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET owner = excluded.owner, lease_until = excluded.lease_until`)
+        .run(requestId, threadId, owner, Date.now() + leaseMs);
+      return previous ? 'retry' : 'new';
+    });
+  }
+
+  renewFollowup(requestId, owner) {
+    return this.db.prepare('UPDATE followup_requests SET lease_until = ? WHERE id = ? AND owner = ?')
+      .run(Date.now() + leaseMs, requestId, owner).changes > 0;
+  }
+
+  settleFollowup(requestId, owner, delivered) {
+    this.db.prepare('UPDATE followup_requests SET delivered = ?, owner = NULL, lease_until = 0 WHERE id = ? AND owner = ?')
+      .run(Number(delivered), requestId, owner);
+  }
+
   sessionStartRow(id) {
     // Older runs remain stored, but only runs from the current session are shown in Reader.
     return this.db.prepare('SELECT COALESCE(MAX(rowid), 0) AS start FROM runs WHERE story_id = ? AND starts_session = 1').get(id).start;
@@ -306,6 +342,14 @@ export class ReaderStore {
 
   runs(id, start = this.sessionStartRow(id)) {
     return this.db.prepare('SELECT * FROM runs WHERE story_id = ? AND rowid >= ? ORDER BY rowid').all(id, start);
+  }
+
+  summaryMessages(id) {
+    return this.db.prepare(`SELECT events.item_id AS messageId, events.text AS markdown
+      FROM events JOIN runs ON runs.id = events.run_id
+      WHERE runs.story_id = ? AND runs.rowid >= ? AND runs.kind = 'summary'
+        AND runs.status = 'completed' AND events.kind = 'final' ORDER BY events.seq`)
+      .all(id, this.sessionStartRow(id));
   }
 
   insertRun(id, kind, prompt, owner, { requestId = randomUUID(), startsSession = false, background = false } = {}) {

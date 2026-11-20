@@ -126,6 +126,7 @@ a { color: var(--link); text-underline-offset: 3px; cursor: default; }
 .welcome-icon svg { width: 100%; height: 100%; }
 .welcome h2 { margin-top: 14px; font-size: 18px; font-weight: var(--weight-medium); letter-spacing: -.02em; }
 .welcome p { margin-top: 5px; color: var(--muted); }
+.story-pane { display: grid; min-width: 0; min-height: 0; grid-template-rows: minmax(0, 1fr) auto; container: story-pane / inline-size; }
 .detail {
   --reading-gutter: clamp(20px, 4cqw, 44px);
   --reading-width: 700px;
@@ -255,6 +256,99 @@ a { color: var(--link); text-underline-offset: 3px; cursor: default; }
 .reply-body th { background: var(--surface); font-weight: var(--weight-medium); }
 .reply-body :is(ul, ol) { padding-inline-start: 22px; }
 .reply-body li + li { margin-block-start: 4px; }
+.composer-dock {
+  display: grid;
+  justify-items: center;
+  padding: 3px 12px 14px 0;
+  background: var(--background);
+}
+@container story-pane (min-width: 1032px) {
+  .story-pane:has(#story-actions:not([hidden])) .composer-dock { padding-inline-end: 228px; }
+}
+.followup-composer, #annotation-panel, .selection-tools {
+  border: 1px solid var(--line);
+  background: var(--background);
+  box-shadow: 0 2px 7px light-dark(#0000000d, #0003), 0 8px 24px light-dark(#00000008, #0002);
+}
+.followup-composer {
+  position: relative;
+  inline-size: min(700px, calc(100% - 2 * clamp(20px, 4cqw, 44px)));
+  padding: 9px 10px 9px 14px;
+  border-radius: 20px;
+}
+.composer-input-row, #selection-editor { display: flex; align-items: flex-end; gap: 10px; }
+#followup-prompt, #selection-comment, .annotation-edit {
+  min-width: 0;
+  color: var(--text);
+  font: inherit;
+}
+#followup-prompt, #selection-comment { flex: 1; border: 0; outline: none; background: transparent; }
+:is(#followup-prompt, #selection-comment)::placeholder { color: var(--muted); opacity: 1; }
+#followup-prompt {
+  field-sizing: content;
+  min-block-size: 32px;
+  max-block-size: min(130px, 20dvh);
+  padding: 5px 0;
+  resize: none;
+}
+.followup-composer:focus-within, .selection-tools:focus-within { border-color: var(--control-line); }
+.followup-composer svg, .selection-tools svg {
+  inline-size: 16px;
+  block-size: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.send-arrow {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 32px;
+  block-size: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text);
+  color: var(--background);
+}
+.send-arrow:not(:disabled):hover { background: color-mix(in srgb, var(--text) 82%, var(--background)); }
+.send-arrow:disabled { background: var(--selected); color: var(--muted); opacity: .8; }
+#annotation-count { display: inline-flex; align-items: center; gap: 5px; min-height: 27px; margin: 0 0 6px -3px; padding: 2px 8px; background: var(--background); font-size: 12px; }
+#annotation-count svg, .annotation-actions { color: var(--muted); }
+#annotation-count:hover, #annotation-count[aria-expanded="true"] { background: var(--hover); }
+#annotation-panel {
+  position: absolute;
+  z-index: 3;
+  inset: auto 0 calc(100% + 6px) 0;
+  max-block-size: min(42dvh, 340px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 12px;
+  border-radius: 14px;
+}
+#annotation-list { margin: 0; padding: 0; list-style: none; counter-reset: annotation; font-size: 13px; }
+#annotation-list li { position: relative; padding: 10px 4px 10px 25px; counter-increment: annotation; }
+#annotation-list li::before { content: counter(annotation) "."; position: absolute; left: 1px; color: var(--muted); }
+#annotation-list li + li { border-top: 1px solid var(--line); }
+.annotation-actions { display: flex; float: right; gap: 2px; }
+.annotation-actions button { display: grid; place-items: center; min-height: 26px; width: 26px; padding: 4px; background: transparent; border-color: transparent; }
+.annotation-actions button:hover { background: var(--hover); }
+.annotation-label { font-size: 12px; color: var(--muted); }
+.annotation-quote, .annotation-comment { white-space: pre-wrap; overflow-wrap: anywhere; }
+.annotation-note { margin-top: 6px; }
+.annotation-edit { width: 100%; margin-top: 3px; padding: 4px 6px; border: 1px solid var(--control-line); border-radius: 6px; background: var(--background); }
+#followup-status { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+#followup-status:not(:empty) { margin-top: 4px; }
+#reopen-followup { margin-top: 5px; min-height: 26px; font-size: 12px; }
+.selection-tools { position: fixed; z-index: 5; border-radius: 10px; }
+.selection-tools:has(#selection-editor:not([hidden])) { border-radius: 24px; }
+#annotate-selection { border: 0; padding: 4px 12px; border-radius: inherit; background: var(--background); font-size: 13px; }
+#annotate-selection:hover { background: var(--hover); }
+#selection-editor { align-items: center; width: min(290px, var(--selection-width, 290px)); padding: 5px 6px 5px 14px; }
+#selection-comment { padding: 0; font-size: 13px; }
+::highlight(hn-annotation) { background-color: light-dark(#cde1fa, #36577e); color: var(--text); }
 @media (max-width: 640px) {
   .reader-header { --toolbar-gutter: 14px; }
   .header-line { grid-template-columns: minmax(0, 1fr); row-gap: 6px; }
@@ -263,7 +357,9 @@ a { color: var(--link); text-underline-offset: 3px; cursor: default; }
   .workspace { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); }
   .list-pane { border-right: 0; }
   .bulk-read-feedback { position: static; grid-row: 2; justify-content: space-between; max-inline-size: none; border-width: 1px 0 0; border-radius: 0; background: var(--list-background); box-shadow: none; }
-  .welcome, .workspace[data-detail-open] .list-pane, .workspace:not([data-detail-open]) .detail { display: none; }
+  .welcome, .workspace[data-detail-open] .list-pane, .workspace:not([data-detail-open]) .story-pane { display: none; }
+  .composer-dock { padding: 3px 12px 10px; }
+  .followup-composer { inline-size: 100%; }
   .story-layout { display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding-block-start: 0; padding-inline: var(--reading-gutter); }
   .summary-content { inline-size: 100%; margin-block-start: 0; }
   .story-controls {
