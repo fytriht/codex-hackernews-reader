@@ -45,7 +45,7 @@ export function mountFollowupComposer({ detail, messages, call, replyParts }) {
     prompt.disabled = !draft || draft.busy;
     count.disabled = prompt.disabled;
     send.disabled = prompt.disabled || !ready || !(annotations || prompt.value.trim());
-    send.dataset.tooltip = !ready ? 'Available when Codex finishes the summary.' : 'Send to Codex (⌘/Ctrl + Enter)';
+    send.dataset.tooltip = !ready ? 'Available when Codex finishes the summary.' : 'Send to Codex (Enter)';
     el('followup-status').textContent = draft?.busy ? 'Opening Codex session…' : draft?.status ?? '';
     reopen.hidden = !draft?.reopen;
     reopen.disabled = Boolean(draft?.busy);
@@ -215,6 +215,7 @@ export function mountFollowupComposer({ detail, messages, call, replyParts }) {
     dismissSelection(true);
     setPanel(false);
     changed();
+    prompt.focus({ preventScroll: true });
   }
   el('save-annotation').addEventListener('click', saveSelection);
   comment.addEventListener('keydown', (event) => {
@@ -289,10 +290,9 @@ export function mountFollowupComposer({ detail, messages, call, replyParts }) {
   send.addEventListener('click', () => submit());
   reopen.addEventListener('click', () => submit(true));
   prompt.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.isComposing && event.keyCode !== 229) {
-      event.preventDefault();
-      submit();
-    }
+    if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    if (!event.repeat) submit();
   });
   return { update, dismiss };
 }
