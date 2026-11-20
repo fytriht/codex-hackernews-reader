@@ -1,5 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { defaultSystemPrompt } from './summary-prompt.mjs';
 
@@ -13,15 +14,20 @@ function threadModel({ model, serviceTier, effort }) {
   return { model, serviceTier, ...(effort && { config: { model_reasoning_effort: effort } }) };
 }
 
-async function launchSession(threadId, wakeQueue, run = promisify(execFile)) {
+const handoffWaitMs = 1_000;
+
+function hasUserMessage(turn, requestId) {
+  return turn.items?.some((item) => item.type === 'userMessage' && item.clientId === requestId);
+}
+
+async function launchSession(threadId, background, run = promisify(execFile)) {
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(threadId ?? '')) {
     throw new Error('This story does not have a Codex session yet.');
   }
   try {
-    // A cached Desktop chat can open without reloading its externally updated queue.
-    const urls = wakeQueue ? [`codex://threads/wake/${threadId}`] : [];
-    urls.push(`codex://threads/${threadId}`);
-    await run('/usr/bin/open', ['-b', 'com.openai.codex', ...urls], { timeout: 10_000 });
+    const flags = background ? ['-g'] : [];
+    const path = background ? `wake/${threadId}` : threadId;
+    await run('/usr/bin/open', [...flags, '-b', 'com.openai.codex', `codex://threads/${path}`], { timeout: 10_000 });
   } catch {
     throw new Error('Could not open this session in Codex Desktop.');
   }
@@ -29,10 +35,6 @@ async function launchSession(threadId, wakeQueue, run = promisify(execFile)) {
 
 export function openCodexSession(threadId, run) {
   return launchSession(threadId, false, run);
-}
-
-export function openQueuedCodexSession(threadId, run) {
-  return launchSession(threadId, true, run);
 }
 
 export class CodexClient {
@@ -225,6 +227,33 @@ export class CodexClient {
     });
   }
 
+  async wakeQueue(threadId, run) {
+    await launchSession(threadId, true, run);
+    return Date.now() + handoffWaitMs;
+  }
+
+  async waitForFollowup(threadId, requestId, deadline) {
+    // Count time spent returning the receipt to Reader against the same deadline.
+    const until = Math.min(deadline, Date.now() + handoffWaitMs);
+    while (Date.now() < until) {
+      try {
+        const { data } = await this.request('thread/turns/list', {
+          threadId, sortDirection: 'desc', limit: 2, itemsView: 'full',
+        }, Math.max(1, until - Date.now()));
+        if (data.some((turn) => hasUserMessage(turn, requestId))) return 'visible';
+        const latest = data[0];
+        if (latest?.status === 'inProgress' && latest.items?.some((item) => item.type === 'userMessage')) {
+          return 'queued';
+        }
+      } catch {
+        await delay(Math.max(0, until - Date.now()));
+        break;
+      }
+      await delay(Math.max(0, Math.min(100, until - Date.now())));
+    }
+    return 'timeout';
+  }
+
   async hasFollowup(threadId, requestId) {
     let cursor;
     do {
@@ -234,7 +263,7 @@ export class CodexClient {
     } while (cursor);
     // Desktop may already have consumed the queue entry after an interrupted tool call.
     const history = await this.history(threadId);
-    return history.some((turn) => turn.items?.some((item) => item.type === 'userMessage' && item.clientId === requestId));
+    return history.some((turn) => hasUserMessage(turn, requestId));
   }
 
   async interrupt(threadId, turnId) {

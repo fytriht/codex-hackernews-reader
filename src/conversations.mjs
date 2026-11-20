@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { restoreAnnotationSources } from './annotation-source.mjs';
-import { openCodexSession, openQueuedCodexSession } from './codex.mjs';
+import { openCodexSession } from './codex.mjs';
 import { defaultSummaryModel } from './store.mjs';
 
 const isCommentary = (item) => item.type === 'agentMessage' && item.phase === 'commentary';
@@ -83,24 +83,27 @@ export class ReaderConversations {
     return this.read(id);
   }
 
-  async openSession(id, launch, expectedThreadId) {
+  async openSession(id, launch = openCodexSession, expectedThreadId, afterSend) {
     const { thread_id: threadId } = this.store.story(id);
-    if (expectedThreadId && expectedThreadId !== threadId) throw new Error('This summary has changed. Reopen the story.');
+    if ((expectedThreadId || afterSend) && expectedThreadId !== threadId) throw new Error('This summary has changed. Reopen the story.');
     const latest = this.store.latestRun(id);
     if (latest?.status === 'running') {
       throw new Error('Wait for Codex to finish this reply before opening the session.');
     }
-    if (threadId) {
+    let state;
+    if (afterSend) {
+      state = await this.codex.waitForFollowup(threadId, afterSend.requestId, afterSend.deadline);
+    } else if (threadId) {
       await this.codex.unarchive(threadId);
-      if (this.store.latestRun(id)?.id !== latest?.id) {
-        throw new Error('This session has changed. Try opening it again.');
-      }
+      // A manual retry after delivery should wake a cached Desktop queue again.
+      if (expectedThreadId) await this.codex.wakeQueue(threadId);
     }
-    const open = launch ?? (expectedThreadId ? openQueuedCodexSession : openCodexSession);
-    await open(threadId);
+    if (this.store.latestRun(id)?.id !== latest?.id) throw new Error('This session has changed. Try opening it again.');
+    await launch(threadId);
+    return state === 'queued' ? { queued: true } : {};
   }
 
-  async sendFollowup({ storyId, threadId, requestId, prompt, annotations }, launch = openQueuedCodexSession) {
+  async sendFollowup({ storyId, threadId, requestId, prompt, annotations, deferOpen }, launch = openCodexSession) {
     if (!prompt.trim() && !annotations.length) throw new Error('Add a message or an annotation.');
     const owner = randomUUID();
     const claim = this.store.claimFollowup(storyId, threadId, requestId, owner);
@@ -128,7 +131,9 @@ export class ReaderConversations {
       }
     }
     try {
-      await launch(threadId);
+      const deadline = await this.codex.wakeQueue(threadId);
+      if (deferOpen) return { afterSend: { requestId, deadline } };
+      await this.openSession(storyId, launch, threadId, { requestId, deadline });
       return { opened: true };
     } catch {
       return { opened: false };

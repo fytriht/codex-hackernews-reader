@@ -168,14 +168,19 @@ const tools = {
     systemPrompt = prompt;
     return { prompt: systemPrompt };
   },
-  open_hn_session() {
+  async open_hn_session({ afterSend }) {
+    if (afterSend) {
+      await new Promise((resolve) => setTimeout(resolve, Math.max(0, afterSend.deadline - Date.now())));
+      return { notice: 'Preview only. Use the desktop plugin to send to Codex.' };
+    }
     throw new Error('Codex sessions are available from the desktop plugin.');
   },
-  send_hn_followup({ storyId, threadId }) {
+  send_hn_followup({ storyId, threadId, requestId, deferOpen }) {
     const session = conversation(storyId);
     if (session.threadId !== threadId || session.turns[0].status !== 'completed') {
       throw new Error('Available when Codex finishes the summary.');
     }
+    if (deferOpen) return { afterSend: { requestId, deadline: Date.now() + 1_000 } };
     return { opened: true, notice: 'Preview only. Use the desktop plugin to send to Codex.' };
   },
 };
@@ -189,7 +194,7 @@ const app = {
   async callServerTool({ name, arguments: args = {} }) {
     try {
       if (!Object.hasOwn(tools, name)) throw new Error(`Unsupported preview tool: ${name}`);
-      return { content: [], structuredContent: tools[name](args) };
+      return { content: [], structuredContent: await tools[name](args) };
     } catch (error) {
       return { isError: true, content: [{ type: 'text', text: error.message }] };
     }

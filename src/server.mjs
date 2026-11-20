@@ -149,12 +149,12 @@ appTool('set_hn_stories_read', 'Set read state for multiple stories', {
   { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
 appTool('sync_hn_read_state', 'Sync story read status', { storyIds: z.array(storyId).max(maxQueryIds) },
   ({ storyIds }) => readSync.sync([...new Set(storyIds)]), generate);
-appTool('open_hn_session', 'Open Codex session', { storyId, threadId: requestId.optional() }, async ({ storyId, threadId }) => {
-  await conversations.openSession(storyId, undefined, threadId);
-  return {};
-}, { readOnlyHint: false, destructiveHint: false, openWorldHint: false });
+appTool('open_hn_session', 'Open Codex session', {
+  storyId, threadId: requestId.optional(), afterSend: z.object({ requestId, deadline: z.number().int() }).optional(),
+}, ({ storyId, threadId, afterSend }) => conversations.openSession(storyId, undefined, threadId, afterSend),
+{ readOnlyHint: false, destructiveHint: false, openWorldHint: false });
 appTool('send_hn_followup', 'Send to the summary’s Codex session', {
-  storyId, threadId: requestId, requestId, prompt: z.string(),
+  storyId, threadId: requestId, requestId, prompt: z.string(), deferOpen: z.boolean().optional(),
   annotations: z.array(z.object({
     id: requestId.optional(), quote: z.string().refine((value) => value.trim().length > 0), comment: z.string(),
     source: z.object({

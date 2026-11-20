@@ -314,7 +314,21 @@ a { color: var(--link); text-underline-offset: 3px; cursor: default; }
   color: var(--background);
 }
 .send-arrow:not(:disabled):hover { background: color-mix(in srgb, var(--text) 82%, var(--background)); }
-.send-arrow:disabled { background: var(--selected); color: var(--muted); opacity: .8; }
+.send-arrow:disabled:not([aria-busy="true"]) { background: var(--selected); color: var(--muted); opacity: .8; }
+#send-followup[aria-busy="true"] { opacity: 1; }
+#send-followup[aria-busy="true"] svg { display: none; }
+#send-followup[aria-busy="true"]::after {
+  content: '';
+  inline-size: 16px;
+  block-size: 16px;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #send-followup[aria-busy="true"]::after { animation: send-spin .8s linear infinite; }
+}
+@keyframes send-spin { to { transform: rotate(1turn); } }
 #annotation-count { display: inline-flex; align-items: center; gap: 5px; min-height: 27px; margin: 0 0 6px -3px; padding: 2px 8px; background: var(--background); font-size: 12px; }
 #annotation-count svg, .annotation-actions { color: var(--muted); }
 #annotation-count:hover, #annotation-count[aria-expanded="true"] { background: var(--hover); }

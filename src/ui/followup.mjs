@@ -1,6 +1,6 @@
 import { annotationSource } from './annotation-source.mjs';
 
-export function mountFollowupComposer({ detail, messages, call, replyParts }) {
+export function mountFollowupComposer({ detail, messages, call, replyParts, setTooltip }) {
   const el = (id) => document.getElementById(id);
   const prompt = el('followup-prompt');
   const send = el('send-followup');
@@ -37,18 +37,21 @@ export function mountFollowupComposer({ detail, messages, call, replyParts }) {
 
   function render() {
     const annotations = draft?.annotations.length ?? 0;
+    const busy = Boolean(draft?.busy);
     const ready = current?.threadId && current.turns.some((turn) => turn.kind === 'summary' && turn.status === 'completed')
       && current.turns.at(-1)?.status !== 'running' && !current.pending;
     count.hidden = !annotations;
     count.querySelector('span').textContent = annotations + (annotations === 1 ? ' annotation' : ' annotations');
     if (!annotations) setPanel(false);
-    prompt.disabled = !draft || draft.busy;
+    prompt.disabled = !draft || busy;
     count.disabled = prompt.disabled;
-    send.disabled = prompt.disabled || !ready || !(annotations || prompt.value.trim());
-    send.dataset.tooltip = !ready ? 'Available when Codex finishes the summary.' : 'Send to Codex (Enter)';
-    el('followup-status').textContent = draft?.busy ? 'Opening Codex session…' : draft?.status ?? '';
-    reopen.hidden = !draft?.reopen;
-    reopen.disabled = Boolean(draft?.busy);
+    send.disabled = prompt.disabled || !ready || draft.reopen || !(annotations || prompt.value.trim());
+    send.setAttribute('aria-busy', String(busy));
+    const sendHint = ready ? 'Send to Codex (Enter)' : 'Available when Codex finishes the summary.';
+    setTooltip(send, busy || draft?.reopen ? '' : sendHint);
+    el('followup-status').textContent = draft?.status ?? '';
+    reopen.hidden = !draft?.reopen || busy;
+    reopen.disabled = busy;
   }
 
   function update(view) {
@@ -263,25 +266,33 @@ export function mountFollowupComposer({ detail, messages, call, replyParts }) {
     const target = { storyId: current.story.id, threadId: current.threadId };
     dismiss();
     sending.busy = true;
+    sending.status = '';
     render();
     try {
       if (openOnly) {
         await call('open_hn_session', target);
         sending.reopen = false;
-        sending.status = '';
       } else {
         sending.requestId ??= crypto.randomUUID();
-        const result = await call('send_hn_followup', { ...target, requestId: sending.requestId,
+        const result = await call('send_hn_followup', { ...target, requestId: sending.requestId, deferOpen: true,
           prompt: sending.prompt, annotations: sending.annotations });
+        sending.reopen = !result.opened;
+        if (result.afterSend) {
+          const opened = await call('open_hn_session', { ...target, afterSend: result.afterSend });
+          sending.reopen = false;
+          sending.status = opened.notice ?? '';
+        } else {
+          sending.status = result.notice ?? (result.opened ? '' : 'Message sent. Open the session to continue.');
+        }
+      }
+      if (!sending.reopen) {
         sending.prompt = '';
         sending.annotations = [];
         sending.requestId = undefined;
-        sending.reopen = !result.opened;
-        sending.status = result.notice ?? (result.opened ? '' : 'Message sent. Open the session to continue.');
         if (draft === sending) prompt.value = '';
       }
     } catch (error) {
-      sending.status = error.message;
+      sending.status = sending.reopen ? `Message sent. ${error.message}` : error.message;
     } finally {
       sending.busy = false;
       if (draft === sending) render();
