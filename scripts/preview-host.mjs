@@ -1,4 +1,5 @@
 import { moveDate, utcDate } from '../src/dates.mjs';
+import { followupOpenDeadline, waitToOpenFollowup } from '../src/followup-timing.mjs';
 import { preloadLimit } from '../src/preload.mjs';
 import { defaultPrompt, defaultSystemPrompt, isSummaryPrompt, isSystemPrompt } from '../src/summary-prompt.mjs';
 
@@ -170,17 +171,19 @@ const tools = {
   },
   async open_hn_session({ afterSend }) {
     if (afterSend) {
-      await new Promise((resolve) => setTimeout(resolve, Math.max(0, afterSend.deadline - Date.now())));
+      await waitToOpenFollowup(afterSend.deadline);
       return { notice: 'Preview only. Use the desktop plugin to send to Codex.' };
     }
     throw new Error('Codex sessions are available from the desktop plugin.');
   },
-  send_hn_followup({ storyId, threadId, requestId, deferOpen }) {
+  async send_hn_followup({ storyId, threadId, requestId, deferOpen }) {
     const session = conversation(storyId);
     if (session.threadId !== threadId || session.turns[0].status !== 'completed') {
       throw new Error('Available when Codex finishes the summary.');
     }
-    if (deferOpen) return { afterSend: { requestId, deadline: Date.now() + 1_000 } };
+    const deadline = followupOpenDeadline();
+    if (deferOpen) return { afterSend: { requestId, deadline } };
+    await waitToOpenFollowup(deadline);
     return { opened: true, notice: 'Preview only. Use the desktop plugin to send to Codex.' };
   },
 };

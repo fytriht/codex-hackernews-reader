@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { restoreAnnotationSources } from './annotation-source.mjs';
 import { openCodexSession } from './codex.mjs';
+import { waitToOpenFollowup } from './followup-timing.mjs';
 import { defaultSummaryModel } from './store.mjs';
 
 const isCommentary = (item) => item.type === 'agentMessage' && item.phase === 'commentary';
@@ -90,9 +91,8 @@ export class ReaderConversations {
     if (latest?.status === 'running') {
       throw new Error('Wait for Codex to finish this reply before opening the session.');
     }
-    let state;
     if (afterSend) {
-      state = await this.codex.waitForFollowup(threadId, afterSend.requestId, afterSend.deadline);
+      await waitToOpenFollowup(afterSend.deadline);
     } else if (threadId) {
       await this.codex.unarchive(threadId);
       // A manual retry after delivery should wake a cached Desktop queue again.
@@ -100,7 +100,7 @@ export class ReaderConversations {
     }
     if (this.store.latestRun(id)?.id !== latest?.id) throw new Error('This session has changed. Try opening it again.');
     await launch(threadId);
-    return state === 'queued' ? { queued: true } : {};
+    return {};
   }
 
   async sendFollowup({ storyId, threadId, requestId, prompt, annotations, deferOpen }, launch = openCodexSession) {

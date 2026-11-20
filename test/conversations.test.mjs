@@ -496,70 +496,53 @@ test('a follow-up preserves prompt-only text and reopens a delivered message wit
 
 test('Reader receives a delivery receipt before foregrounding the original chat and an open retry only opens it', async (t) => {
   const { reader, client, args, calls, launch } = followupFixture(t);
-  const deadline = Date.now() + 1_000;
+  const deadline = Date.now();
   client.wakeQueue = async (id) => { calls.push(['wake', id]); return deadline; };
   const receipt = await reader.sendFollowup({ ...args, deferOpen: true }, launch);
   assert.deepEqual(receipt.afterSend, { requestId, deadline });
   assert.deepEqual(calls.map(([method]) => method), ['thread/unarchive', 'thread/queue/add', 'wake']);
-  const ready = Promise.withResolvers();
-  client.waitForFollowup = (id, request, until) => {
-    assert.deepEqual([id, request, until], [args.threadId, requestId, deadline]);
-    return ready.promise;
-  };
   const opening = reader.openSession(args.storyId, async () => { throw Error('Cannot open Desktop'); }, args.threadId, receipt.afterSend);
-  ready.resolve('visible');
   await assert.rejects(opening, /Cannot open Desktop/);
   await reader.openSession(args.storyId, launch, args.threadId);
   assert.deepEqual(calls.map(([method]) => method), ['thread/unarchive', 'thread/queue/add', 'wake', 'thread/unarchive', 'wake', 'launch']);
 });
 
-test('history readiness uses the submitted message ID and recognizes a different active turn', async () => {
-  const client = new CodexClient('.');
-  const msg = (clientId) => ({ type: 'userMessage', clientId });
-  const snapshots = [
-    [{ status: 'completed', items: [msg('previous')] }],
-    [{ status: 'inProgress', items: [] }],
-    [{ status: 'inProgress', items: [msg(requestId)] }],
-    [{ status: 'inProgress', items: [msg(null)] }],
-  ];
-  client.request = async (method, args, timeout) => {
-    assert.equal(method, 'thread/turns/list');
-    assert.deepEqual(args, { threadId: 'chat', sortDirection: 'desc', limit: 2, itemsView: 'full' });
-    assert.ok(timeout > 0 && timeout <= 1_000);
-    return { data: snapshots.shift() };
-  };
-  assert.equal(await client.waitForFollowup('chat', requestId, Date.now() + 1_000), 'visible');
-  assert.equal(await client.waitForFollowup('chat', requestId, Date.now() + 1_000), 'queued');
-  assert.equal(snapshots.length, 0);
+test('a sent message opens three seconds after the background wake, including receipt transit time, without polling history', async (t) => {
+  const { reader, client, args, calls, launch } = followupFixture(t);
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  client.wakeQueue = (id) => CodexClient.prototype.wakeQueue.call(client, id, async () => {});
+  const wokeAt = Date.now();
+  const { afterSend } = await reader.sendFollowup({ ...args, deferOpen: true }, launch);
+  assert.equal(afterSend.deadline, wokeAt + 3_000);
+  t.mock.timers.tick(600);
+  const opening = reader.openSession(args.storyId, launch, args.threadId, afterSend);
+  t.mock.timers.tick(2_399);
+  await new Promise(setImmediate);
+  assert.deepEqual(calls.map(([method]) => method), ['thread/unarchive', 'thread/queue/add']);
+  t.mock.timers.tick(1);
+  await opening;
+  assert.deepEqual(calls.at(-1), ['launch', args.threadId]);
 });
 
-test('a regenerated summary cannot redirect a confirmed handoff while history is being checked', async (t) => {
+test('a regenerated summary cannot redirect a confirmed handoff during the three-second delay', async (t) => {
   const { reader, client, args, store, run, calls, launch } = followupFixture(t);
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  client.wakeQueue = async () => Date.now() + 3_000;
   const { afterSend } = await reader.sendFollowup({ ...args, deferOpen: true }, launch);
-  const ready = Promise.withResolvers();
-  client.waitForFollowup = () => ready.promise;
   const opening = reader.openSession(args.storyId, launch, args.threadId, afterSend);
   const next = store.regenerate(args.storyId, run.id, 'new-writer', crypto.randomUUID());
   store.attachThread(next, 'another-chat');
-  ready.resolve('visible');
+  t.mock.timers.tick(3_000);
   await assert.rejects(opening, /session has changed/);
   assert.equal(calls.some(([method]) => method === 'launch'), false);
   assert.equal(calls.filter(([method]) => method === 'thread/queue/add').length, 1);
 });
 
-test('unavailable history waits out the remaining handoff budget, including a slow or expired lookup', async () => {
-  const client = new CodexClient('.');
-  client.request = async () => { throw Error('History unavailable'); };
-  const deadline = Date.now() + 60;
-  assert.equal(await client.waitForFollowup('chat', requestId, deadline), 'timeout');
-  assert.ok(Date.now() >= deadline);
-  // The real request timer must remove an unanswered request and still permit navigation.
-  client.request = CodexClient.prototype.request;
-  client.write = () => {};
-  assert.equal(await client.waitForFollowup('chat', requestId, Date.now() + 30), 'timeout');
-  assert.equal(client.pending.size, 0);
-  client.request = () => assert.fail('Deadline has already elapsed');
-  assert.equal(await client.waitForFollowup('chat', requestId, Date.now() - 5), 'timeout');
+test('a late delivery receipt opens the original chat immediately', async (t) => {
+  const { reader, args, calls, launch } = followupFixture(t);
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  await reader.openSession(args.storyId, launch, args.threadId, { requestId, deadline: Date.now() - 1 });
+  assert.deepEqual(calls, [['launch', args.threadId]]);
 });
 
 test('follow-ups encode Desktop response annotations separately from the user request', async (t) => {

@@ -1,7 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { followupOpenDeadline } from './followup-timing.mjs';
 import { defaultSystemPrompt } from './summary-prompt.mjs';
 
 const threadPermissions = {
@@ -13,8 +13,6 @@ const threadPermissions = {
 function threadModel({ model, serviceTier, effort }) {
   return { model, serviceTier, ...(effort && { config: { model_reasoning_effort: effort } }) };
 }
-
-const handoffWaitMs = 1_000;
 
 function hasUserMessage(turn, requestId) {
   return turn.items?.some((item) => item.type === 'userMessage' && item.clientId === requestId);
@@ -229,29 +227,7 @@ export class CodexClient {
 
   async wakeQueue(threadId, run) {
     await launchSession(threadId, true, run);
-    return Date.now() + handoffWaitMs;
-  }
-
-  async waitForFollowup(threadId, requestId, deadline) {
-    // Count time spent returning the receipt to Reader against the same deadline.
-    const until = Math.min(deadline, Date.now() + handoffWaitMs);
-    while (Date.now() < until) {
-      try {
-        const { data } = await this.request('thread/turns/list', {
-          threadId, sortDirection: 'desc', limit: 2, itemsView: 'full',
-        }, Math.max(1, until - Date.now()));
-        if (data.some((turn) => hasUserMessage(turn, requestId))) return 'visible';
-        const latest = data[0];
-        if (latest?.status === 'inProgress' && latest.items?.some((item) => item.type === 'userMessage')) {
-          return 'queued';
-        }
-      } catch {
-        await delay(Math.max(0, until - Date.now()));
-        break;
-      }
-      await delay(Math.max(0, Math.min(100, until - Date.now())));
-    }
-    return 'timeout';
+    return followupOpenDeadline();
   }
 
   async hasFollowup(threadId, requestId) {
