@@ -1,10 +1,18 @@
 import { annotationSource } from './annotation-source.mjs';
 
+function messageKey({ prompt, annotations }) {
+  return JSON.stringify([prompt, annotations.map(({ quote, comment, source }) => [
+    quote, comment.trim() ? comment : '', source?.messageId, source?.startOffset, source?.endOffset,
+  ])]);
+}
+
 export function mountFollowupComposer({ detail, messages, call, replyParts, setTooltip }) {
   const el = (id) => document.getElementById(id);
   const prompt = el('followup-prompt');
   const send = el('send-followup');
+  const picker = el('annotation-picker');
   const count = el('annotation-count');
+  const clear = el('clear-annotations');
   const panel = el('annotation-panel');
   const list = el('annotation-list');
   const tools = el('selection-tools');
@@ -17,6 +25,7 @@ export function mountFollowupComposer({ detail, messages, call, replyParts, setT
 
   function setPanel(open) {
     panel.hidden = !open;
+    clear.hidden = !open;
     count.setAttribute('aria-expanded', String(open));
   }
 
@@ -40,12 +49,14 @@ export function mountFollowupComposer({ detail, messages, call, replyParts, setT
     const busy = Boolean(draft?.busy);
     const ready = current?.threadId && current.turns.some((turn) => turn.kind === 'summary' && turn.status === 'completed')
       && current.turns.at(-1)?.status !== 'running' && !current.pending;
-    count.hidden = !annotations;
+    picker.hidden = !annotations;
     count.querySelector('span').textContent = annotations + (annotations === 1 ? ' annotation' : ' annotations');
     if (!annotations) setPanel(false);
     prompt.disabled = !draft || busy;
     count.disabled = prompt.disabled;
+    clear.disabled = prompt.disabled;
     send.disabled = prompt.disabled || !ready || draft.reopen || !(annotations || prompt.value.trim());
+    send.hidden = Boolean(draft?.reopen) && !busy;
     send.setAttribute('aria-busy', String(busy));
     const sendHint = ready ? 'Send to Codex (Enter)' : 'Available when Codex finishes the summary.';
     setTooltip(send, busy || draft?.reopen ? '' : sendHint);
@@ -61,7 +72,7 @@ export function mountFollowupComposer({ detail, messages, call, replyParts, setT
     const key = firstRun && view.story.id + '/' + firstRun.id;
     let next = drafts.get(key);
     if (key && (!next || (next.threadId && view.threadId && next.threadId !== view.threadId))) {
-      next = { prompt: '', annotations: [] };
+      next = { prompt: '', annotations: [], attempts: new Map() };
       drafts.set(key, next);
     }
     if (next && view.threadId) next.threadId = view.threadId;
@@ -75,9 +86,9 @@ export function mountFollowupComposer({ detail, messages, call, replyParts, setT
   }
 
   function changed() {
-    draft.requestId = undefined;
-    draft.status = '';
-    draft.reopen = false;
+    const attempt = draft.attempts.size ? draft.attempts.get(messageKey(draft)) : undefined;
+    draft.reopen = Boolean(attempt?.delivered);
+    draft.status = attempt?.notice ?? '';
     render();
   }
 
@@ -97,9 +108,36 @@ export function mountFollowupComposer({ detail, messages, call, replyParts, setT
     }
   }
 
-  count.addEventListener('click', () => {
-    if (panel.hidden) drawList();
-    setPanel(panel.hidden);
+  function showPanel() {
+    if (picker.hidden || count.disabled || !panel.hidden) return;
+    drawList();
+    setPanel(true);
+  }
+
+  picker.addEventListener('pointerenter', (event) => {
+    if (event.pointerType !== 'touch') showPanel();
+  });
+  picker.addEventListener('pointerleave', (event) => {
+    if (event.pointerType !== 'touch' && !picker.querySelector(':focus-visible')) setPanel(false);
+  });
+  picker.addEventListener('focusin', (event) => {
+    if (event.target.matches(':focus-visible')) showPanel();
+  });
+  picker.addEventListener('focusout', (event) => {
+    if (picker.contains(event.relatedTarget)) return;
+    queueMicrotask(() => {
+      if (!picker.contains(document.activeElement) && !picker.matches(':hover')) setPanel(false);
+    });
+  });
+  count.addEventListener('click', (event) => {
+    if (event.pointerType === 'touch' && !panel.hidden) setPanel(false);
+    else if (event.pointerType === 'touch' || event.detail === 0) showPanel();
+  });
+  clear.addEventListener('click', () => {
+    draft.annotations = [];
+    list.replaceChildren();
+    changed();
+    prompt.focus({ preventScroll: true });
   });
   list.addEventListener('click', (event) => {
     const button = event.target.closest('button');
@@ -110,7 +148,7 @@ export function mountFollowupComposer({ detail, messages, call, replyParts, setT
       draft.annotations.splice(index, 1);
       row.remove();
       changed();
-      (list.children[index]?.querySelector('button') ?? (count.hidden ? prompt : count)).focus();
+      (list.children[index]?.querySelector('button') ?? (picker.hidden ? prompt : count)).focus();
       return;
     }
     const annotation = draft.annotations[index];
@@ -128,7 +166,10 @@ export function mountFollowupComposer({ detail, messages, call, replyParts, setT
       if (event.isComposing || event.keyCode === 229 || !['Enter', 'Escape'].includes(event.key)) return;
       event.preventDefault();
       event.stopPropagation();
-      if (event.key === 'Escape') annotation.comment = original;
+      if (event.key === 'Escape') {
+        annotation.comment = original;
+        changed();
+      }
       input.blur();
       button.focus();
     });
@@ -221,6 +262,11 @@ export function mountFollowupComposer({ detail, messages, call, replyParts, setT
     prompt.focus({ preventScroll: true });
   }
   el('save-annotation').addEventListener('click', saveSelection);
+  prompt.addEventListener('focus', () => {
+    if (editor.hidden) return;
+    if (comment.value.trim()) saveSelection();
+    else dismissSelection(true);
+  });
   comment.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
       event.preventDefault();
@@ -232,8 +278,9 @@ export function mountFollowupComposer({ detail, messages, call, replyParts, setT
     if (event.isPrimary && event.button === 0 && messages.contains(event.target)) {
       selectionPointerId = event.pointerId;
     }
-    if (!tools.contains(event.target)) dismissSelection();
-    if (!panel.contains(event.target) && !count.contains(event.target)) setPanel(false);
+    const enteringPrompt = event.target === prompt && !editor.hidden;
+    if (!tools.contains(event.target) && !enteringPrompt) dismissSelection();
+    if (!picker.contains(event.target)) setPanel(false);
   });
   window.addEventListener('pointerup', (event) => {
     if (event.pointerId !== selectionPointerId) return;
@@ -255,14 +302,18 @@ export function mountFollowupComposer({ detail, messages, call, replyParts, setT
       dismissSelection(true);
       detail.focus({ preventScroll: true });
     } else if (!panel.hidden) {
+      if (picker.contains(document.activeElement)) count.focus({ preventScroll: true });
       setPanel(false);
-      count.focus();
     }
   });
 
-  async function submit(openOnly = false) {
+  async function submit() {
+    const openOnly = Boolean(draft?.reopen);
     if (!draft || (openOnly ? reopen.disabled || reopen.hidden : send.disabled)) return;
     const sending = draft;
+    const key = messageKey(sending);
+    const attempt = sending.attempts.get(key) ?? { requestId: crypto.randomUUID() };
+    sending.attempts.set(key, attempt);
     const target = { storyId: current.story.id, threadId: current.threadId };
     dismiss();
     sending.busy = true;
@@ -273,9 +324,9 @@ export function mountFollowupComposer({ detail, messages, call, replyParts, setT
         await call('open_hn_session', target);
         sending.reopen = false;
       } else {
-        sending.requestId ??= crypto.randomUUID();
-        const result = await call('send_hn_followup', { ...target, requestId: sending.requestId, deferOpen: true,
+        const result = await call('send_hn_followup', { ...target, requestId: attempt.requestId, deferOpen: true,
           prompt: sending.prompt, annotations: sending.annotations });
+        attempt.delivered = true;
         sending.reopen = !result.opened;
         if (result.afterSend) {
           const opened = await call('open_hn_session', { ...target, afterSend: result.afterSend });
@@ -288,18 +339,19 @@ export function mountFollowupComposer({ detail, messages, call, replyParts, setT
       if (!sending.reopen) {
         sending.prompt = '';
         sending.annotations = [];
-        sending.requestId = undefined;
+        sending.attempts.clear();
         if (draft === sending) prompt.value = '';
       }
     } catch (error) {
       sending.status = sending.reopen ? `Message sent. ${error.message}` : error.message;
     } finally {
+      attempt.notice = sending.status;
       sending.busy = false;
       if (draft === sending) render();
     }
   }
-  send.addEventListener('click', () => submit());
-  reopen.addEventListener('click', () => submit(true));
+  send.addEventListener('click', submit);
+  reopen.addEventListener('click', submit);
   prompt.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.isComposing || event.keyCode === 229) return;
     event.preventDefault();

@@ -121,21 +121,28 @@
       </article>
       <div class="composer-dock">
         <section class="followup-composer" aria-label="Message the summary’s Codex session">
-          <div id="annotation-panel" role="region" aria-label="Annotations" hidden>
-            <ol id="annotation-list"></ol>
+          <div id="annotation-picker" hidden>
+            <div class="annotation-chip">
+              <button id="annotation-count" type="button" aria-controls="annotation-panel" aria-expanded="false">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3.5h12a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-5l-4 3v-3H4A1.5 1.5 0 0 1 2.5 13V5A1.5 1.5 0 0 1 4 3.5Z"/><path d="M6 7.5h8M6 10.5h4"/></svg>
+                <span></span>
+              </button>
+              <button id="clear-annotations" type="button" aria-label="Remove all annotations" hidden>
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5.5 5.5 9 9m0-9-9 9"/></svg>
+              </button>
+            </div>
+            <div id="annotation-panel" role="region" aria-label="Annotations" hidden>
+              <ol id="annotation-list"></ol>
+            </div>
           </div>
-          <button id="annotation-count" type="button" aria-controls="annotation-panel" aria-expanded="false" hidden>
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3.5h12a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-5l-4 3v-3H4A1.5 1.5 0 0 1 2.5 13V5A1.5 1.5 0 0 1 4 3.5Z"/><path d="M6 7.5h8M6 10.5h4"/></svg>
-            <span></span>
-          </button>
           <div class="composer-input-row">
             <textarea id="followup-prompt" rows="1" aria-label="Message Codex" placeholder="Ask Codex…"></textarea>
             <button id="send-followup" class="send-arrow" type="button" aria-label="Send to Codex" disabled>
-              <svg viewBox="0 0 20 20" aria-hidden="true"><path id="send-arrow-path" d="M10 16V4m-6 6 6-6 6 6"/></svg>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4m-6 6 6-6 6 6"/></svg>
             </button>
+            <button id="reopen-followup" type="button" hidden>Open Codex session</button>
           </div>
           <p id="followup-status" role="status"></p>
-          <button id="reopen-followup" type="button" hidden>Open Codex session</button>
         </section>
       </div>
       </div>
@@ -149,8 +156,8 @@
     <button id="annotate-selection" type="button">Add to chat</button>
     <div id="selection-editor" hidden>
       <input id="selection-comment" type="text" aria-label="Optional annotation comment" placeholder="Add an optional comment…">
-      <button id="save-annotation" class="send-arrow" type="button" aria-label="Add annotation" data-tooltip="Add annotation">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><use href="#send-arrow-path"/></svg>
+      <button id="save-annotation" class="send-arrow" type="button" aria-label="Save annotation" data-tooltip="Save annotation">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 10 4 4 8-8"/></svg>
       </button>
     </div>
   </div>
@@ -160,9 +167,9 @@
         <button type="button" data-action="edit" aria-label="Edit comment"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12.5 4.5 3 3M3 17l4-1 9.5-9.5a2.1 2.1 0 0 0-3-3L4 13Z"/></svg></button>
         <button type="button" data-action="remove" aria-label="Remove annotation"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h14M7 5V3.5h6V5m-8 1 1 10h8l1-10M8.5 8.5v5m3-5v5"/></svg></button>
       </div>
-      <div class="annotation-label">Selected text</div>
+      <div class="annotation-label">Selected text:</div>
       <div class="annotation-quote"></div>
-      <div class="annotation-note"><div class="annotation-label">User comment</div><div class="annotation-comment"></div></div>
+      <div class="annotation-note"><div class="annotation-label">User comment:</div><div class="annotation-comment"></div></div>
     </li>
   </template>
   <!-- app script -->
