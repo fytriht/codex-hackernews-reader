@@ -13,7 +13,7 @@ export function mountFollowupComposer({ detail, messages, call, replyParts }) {
   const comment = el('selection-comment');
   const reopen = el('reopen-followup');
   const drafts = new Map();
-  let current, draft, selection;
+  let current, draft, selection, selectionPointerId;
 
   function setPanel(open) {
     panel.hidden = !open;
@@ -158,7 +158,7 @@ export function mountFollowupComposer({ detail, messages, call, replyParts }) {
   }
 
   function readSelection() {
-    if (!editor.hidden) return;
+    if (selectionPointerId !== undefined || !editor.hidden) return;
     const native = window.getSelection();
     if (!draft || draft.busy || !native?.rangeCount || native.isCollapsed) {
       if (document.activeElement !== add) dismissSelection();
@@ -215,7 +215,6 @@ export function mountFollowupComposer({ detail, messages, call, replyParts }) {
     dismissSelection(true);
     setPanel(false);
     changed();
-    detail.focus({ preventScroll: true });
   }
   el('save-annotation').addEventListener('click', saveSelection);
   comment.addEventListener('keydown', (event) => {
@@ -226,9 +225,21 @@ export function mountFollowupComposer({ detail, messages, call, replyParts }) {
   });
 
   document.addEventListener('pointerdown', (event) => {
+    if (event.isPrimary && event.button === 0 && messages.contains(event.target)) {
+      selectionPointerId = event.pointerId;
+    }
     if (!tools.contains(event.target)) dismissSelection();
     if (!panel.contains(event.target) && !count.contains(event.target)) setPanel(false);
   });
+  window.addEventListener('pointerup', (event) => {
+    if (event.pointerId !== selectionPointerId) return;
+    selectionPointerId = undefined;
+    readSelection();
+  });
+  window.addEventListener('pointercancel', (event) => {
+    if (event.pointerId === selectionPointerId) selectionPointerId = undefined;
+  });
+  window.addEventListener('blur', () => { selectionPointerId = undefined; });
   document.addEventListener('keydown', (event) => {
     if (event.isComposing || event.keyCode === 229) return;
     if (event.key === 'Tab' && !event.shiftKey && selection && !add.hidden && !tools.contains(document.activeElement)) {
