@@ -64,7 +64,7 @@ const views = {
   today: { scrollTop: 0, detailOpen: false },
 };
 const openedInUnread = new Set();
-let mode = 'all';
+let mode = 'unread';
 let readBatch;
 let undoReadBatch;
 let bulkFeedbackTimer;
