@@ -8,6 +8,7 @@ export default defineConfig(({ mode }) => {
       entrypoint: './worker.mjs',
       compatibilityDate: '2026-11-13',
       workersDev: true,
+      ...(production && { domains: ['hn-reader.fytriht.com'] }),
       previewUrls: false,
       env: {
         DB: bindings.d1({

@@ -32,7 +32,7 @@ const server = new McpServer({
 const dataDir = process.env.HN_DATA_DIR || join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'codex-hn-reader');
 const store = new ReaderStore(join(dataDir, 'reader.sqlite3'));
 const codex = new CodexClient(dataDir);
-const syncOrigin = process.env.HN_READ_SYNC_ORIGIN || 'https://hn-reader-sync.fytriht.workers.dev';
+const syncOrigin = process.env.HN_READ_SYNC_ORIGIN || 'https://hn-reader.fytriht.com';
 const syncEndpoint = new URL(readSyncPath, syncOrigin);
 if (syncEndpoint.protocol !== 'https:' &&
     !(syncEndpoint.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(syncEndpoint.hostname))) {
