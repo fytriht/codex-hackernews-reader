@@ -6,6 +6,7 @@ import { createSmoothStream, createSourceSync } from 'smooth-stream-text';
 import { displayDate, formatSummaryTime, moveDate, recentDates, utcDate } from '../dates.mjs';
 import { nextUnreadStories, StoryPreloader } from '../preload.mjs';
 import { maxQueryIds } from '../read-sync-protocol.mjs';
+import { onReaderReturn } from './reader-presence.mjs';
 import { mountTooltips } from './tooltip.mjs';
 import { mountFollowupComposer } from './followup.mjs';
 
@@ -54,9 +55,8 @@ const issueErrors = new Set();
 const issueRequests = new Map();
 const readStates = new Map();
 let readRevision = 0;
-let readSyncTimer;
-let readSyncRunning = false;
-let readSyncRequested = false;
+let syncStatusRevision = 0;
+let preloadReady = false;
 let today = utcDate();
 const views = {
   all: { scrollTop: 0, detailOpen: false },
@@ -161,7 +161,7 @@ function unreadStoryIds(source) {
 }
 
 function updatePreloadWindow() {
-  const ids = mode === 'today' || document.hidden || readBatch ? [] : nextUnreadStories(editionsForView(mode), view, isRead);
+  const ids = !preloadReady || mode === 'today' || document.hidden || readBatch ? [] : nextUnreadStories(editionsForView(mode), view, isRead);
   preloader.setWindow(ids);
 }
 
@@ -173,7 +173,8 @@ function rememberIssue(key, issue, revision) {
 async function loadCachedIssues() {
   const revision = ++readRevision;
   try {
-    const { latest, issues: saved } = await call('get_hn_cached_issues', {}, { timeout: 3_000 });
+    const { latest, issues: saved, cloudSyncEnabled } = await call('get_hn_cached_issues', {}, { timeout: 3_000 });
+    preloadReady = cloudSyncEnabled === false;
     if (latest > today) today = latest;
     for (const issue of saved) {
       const key = issue.date === today ? liveKey() : issue.date;
@@ -207,7 +208,6 @@ function loadDate(date) {
   }).catch(() => issueErrors.add(key)).finally(() => {
     issueRequests.delete(key);
     renderFeeds();
-    scheduleReadSync();
   });
   issueRequests.set(key, request);
   renderFeeds();
@@ -219,8 +219,7 @@ function prefetchDates({ refreshCached = false } = {}) {
   async function fetchNext() {
     while (queue.length) await loadDate(queue.shift());
   }
-  fetchNext();
-  fetchNext();
+  return Promise.all([fetchNext(), fetchNext()]);
 }
 
 function renderStories(storyList, issue, date) {
@@ -375,7 +374,7 @@ async function changeRead(current, read) {
     rememberRead(current.story.id, result.read);
     forgetBulkUndo(current.story.id);
     renderFeeds();
-    scheduleReadSync();
+    observeUpload(result);
   } catch (error) {
     if (current === view) text('read-status', error.message);
   } finally {
@@ -428,7 +427,9 @@ async function changeReadBatch(ids, read, source) {
   renderReadingControls();
   if (view) renderReadButton(view);
   try {
-    const { changedIds } = await call('set_hn_stories_read', { storyIds: ids, read });
+    const result = await call('set_hn_stories_read', { storyIds: ids, read });
+    const { changedIds } = result;
+    observeUpload(result);
     const revision = ++readRevision;
     for (const id of ids) rememberRead(id, read, revision);
     const undoIds = read ? changedIds.filter((id) => !batch.touched.has(id)) : [];
@@ -445,7 +446,6 @@ async function changeReadBatch(ids, read, source) {
   } finally {
     readBatch = undefined;
     renderFeeds();
-    scheduleReadSync();
     if (hadFocus && (document.activeElement === document.body || document.activeElement === trigger)) {
       const target = !undoReadButton.hidden ? undoReadButton
         : bulkReadButton.disabled ? viewButtons[mode] : bulkReadButton;
@@ -870,7 +870,7 @@ async function updateConversation(current, tool, args = {}) {
       current.opened = true;
       rememberRead(current.story.id, true);
       renderFeeds();
-      scheduleReadSync();
+      observeUpload(result);
     }
     applyConversation(current, result, true);
   } catch (error) {
@@ -1013,41 +1013,43 @@ function refreshLive() {
   loadDate(null);
 }
 
-function scheduleReadSync() {
-  if (document.hidden) return;
-  if (readSyncRunning) {
-    readSyncRequested = true;
-    return;
+function showSyncStatus(revision, error) {
+  if (revision !== syncStatusRevision) return;
+  const status = el('cloud-sync-status');
+  setText(status, error);
+  status.hidden = !error;
+}
+
+async function observeUpload({ syncPending }) {
+  if (!syncPending) return;
+  const revision = ++syncStatusRevision;
+  try {
+    const result = await call('wait_hn_read_upload', {});
+    showSyncStatus(revision, result.error);
+  } catch {
+    // A disconnected UI does not cancel the upload queued on the MCP server.
   }
-  clearTimeout(readSyncTimer);
-  readSyncTimer = setTimeout(syncReadState, 100);
 }
 
 async function syncReadState() {
-  if (document.hidden) return;
-  readSyncRunning = true;
+  preloadReady = false;
+  updatePreloadWindow();
   const ids = new Set(Object.values(views).map(({ current }) => current?.story.id).filter(Boolean));
   for (const key of [liveKey(), ...archiveDates()]) {
     for (const { id } of issues.get(key)?.stories ?? []) ids.add(id);
   }
   const revision = ++readRevision;
-  const status = el('cloud-sync-status');
-  let more = false;
+  const statusRevision = ++syncStatusRevision;
   try {
-    const result = await call('sync_hn_read_state', { storyIds: [...ids].slice(0, maxQueryIds) }, { timeout: 18_000 });
-    if (result.busy) return;
+    const result = await call('sync_hn_read_state', { storyIds: [...ids].slice(0, maxQueryIds) });
     for (const { id, read } of result.states) rememberRead(id, read, revision);
     renderFeeds();
-    setText(status, result.error);
-    status.hidden = !result.error;
-    more = result.more;
+    showSyncStatus(statusRevision, result.error);
   } catch {
     // Reader can still display locally saved status when the MCP call fails.
   } finally {
-    readSyncRunning = false;
-    const requested = readSyncRequested;
-    readSyncRequested = false;
-    if (more || requested) scheduleReadSync();
+    preloadReady = true;
+    updatePreloadWindow();
   }
 }
 
@@ -1064,14 +1066,11 @@ app.connect().then(async () => {
   setTheme(app.getHostContext());
   await loadCachedIssues();
   el('reader-status').hidden = true;
-  loadDate(null);
-  prefetchDates({ refreshCached: true });
+  const initialIssues = Promise.all([loadDate(null), prefetchDates({ refreshCached: true })]);
   setInterval(refreshLive, 60_000);
-  scheduleReadSync();
-  setInterval(scheduleReadSync, 30_000);
-  window.addEventListener('focus', scheduleReadSync);
-  document.addEventListener('visibilitychange', scheduleReadSync);
   document.addEventListener('visibilitychange', updatePreloadWindow);
   document.addEventListener('visibilitychange', renderSummaryTime);
   scheduleRollover();
+  await initialIssues;
+  onReaderReturn(document, window, syncReadState);
 }).catch(() => text('reader-status', 'Could not connect. Reopen Hacker News Reader from the Codex sidebar.'));

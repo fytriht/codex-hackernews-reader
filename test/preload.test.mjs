@@ -81,6 +81,8 @@ test('opening partial and completed preloads reuses the saved text, settings and
   store.addIssue(stories);
   store.saveReadSync('account', true);
   store.saveSummaryModel('selected-model');
+  store.savePrompt(prompts.summaryPrompt, 'account');
+  store.saveSystemPrompt(prompts.systemPrompt, 'account');
   const finish = [Promise.withResolvers(), Promise.withResolvers()];
   const started = [];
   const archived = [];
@@ -100,7 +102,7 @@ test('opening partial and completed preloads reuses the saved text, settings and
     },
     release: async () => {},
   }));
-  assert.deepEqual(await reader.preload([1, 2], 'account', async () => prompts), { deferred: [] });
+  assert.deepEqual(reader.preload([1, 2], 'account'), { deferred: [] });
   await new Promise(setImmediate);
   assert.deepEqual(started, [1, 2]);
   assert.deepEqual(store.pendingReads('account', 10), []);
@@ -125,7 +127,7 @@ test('opening partial and completed preloads reuses the saved text, settings and
   await Promise.all(reader.restores.values());
 });
 
-test('two SQLite connections share the cap, promote opens, and recheck after prompt sync', async (t) => {
+test('two SQLite connections share the cap, promote opens, and respect saved read changes', (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'hn-preloads-'));
   const path = join(directory, 'reader.sqlite3');
   const first = new ReaderStore(path);
@@ -133,11 +135,8 @@ test('two SQLite connections share the cap, promote opens, and recheck after pro
   t.after(() => { first.db.close(); second.db.close(); rmSync(directory, { recursive: true, force: true }); });
   first.addIssue(stories);
   const reader = new ReaderConversations(first, {});
-  const sync = Promise.withResolvers();
-  const waiting = reader.preload([1, 2], 'account', () => sync.promise);
   const { runs } = second.reservePreloads([1, 3], 'other', 'account');
-  sync.resolve(prompts);
-  assert.deepEqual(await waiting, { deferred: [2] });
+  assert.deepEqual(reader.preload([1, 2], 'account'), { deferred: [2] });
   assert.equal(first.runs(1).length, 1);
   assert.equal(first.open(4, 'owner', 'account').background, 0); // A foreground miss bypasses the cap.
   assert.equal(first.open(1, 'owner', 'account'), null);
@@ -146,14 +145,11 @@ test('two SQLite connections share the cap, promote opens, and recheck after pro
   assert.deepEqual(next.runs.map((run) => run.story_id), [2]);
   assert.deepEqual(next.deferred, [5]);
   second.finish(next.runs[0], 'failed', 'Unavailable');
-  const syncing = Promise.withResolvers();
-  const stale = reader.preload([5, 6], 'account', () => syncing.promise);
   second.setReads([5, 6], true, 'account');
-  syncing.resolve(prompts);
-  assert.deepEqual(await stale, { deferred: [] });
+  assert.deepEqual(reader.preload([5, 6], 'account'), { deferred: [] });
   assert.equal(first.latestRun(5), undefined);
   assert.equal(first.latestRun(6), undefined);
-  await reader.preload([2, 2], 'account', () => assert.fail('failed preloads require an explicit retry'));
+  reader.preload([2, 2], 'account');
   assert.equal(reader.open(2, 'account').turns[0].error, 'Unavailable');
   assert.ok(second.retry(2, next.runs[0].id, 'other', 'manual-retry', 'account'));
 });
@@ -165,7 +161,7 @@ test('an abandoned background reservation is recovered before its slot is reused
   const { runs } = store.reservePreloads([1, 2], 'old-owner');
   store.db.prepare('UPDATE runs SET lease_until = 0 WHERE id = ?').run(runs[0].id);
   const reader = new ReaderConversations(store, {});
-  assert.deepEqual(await reader.preload([3], '', () => assert.fail('no slots yet')), { deferred: [3] });
+  assert.deepEqual(reader.preload([3], ''), { deferred: [3] });
   await Promise.all(reader.tasks.values());
   assert.equal(store.latestRun(1).status, 'interrupted');
   assert.equal(store.runs(1).length, 1);

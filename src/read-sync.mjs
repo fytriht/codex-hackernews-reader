@@ -1,10 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
+import timers from 'node:timers/promises';
 import { accountKeyPrefix, isChatgptAccountId, isStoryId, maxChanges } from './read-sync-protocol.mjs';
 import { effectiveSummaryPrompt, isSummaryPrompt, isSystemPrompt } from './summary-prompt.mjs';
 
 export const cloudSyncSignIn = 'Cloud sync requires a ChatGPT workspace ID. Sign in to an up-to-date version of Codex with your ChatGPT account.';
 
 const samePrompt = (a, b) => a?.pending === b?.pending && a?.value === b?.value;
+const syncError = 'Could not sync with the cloud. Your changes are saved on this device.';
 
 export class ReaderReadSync {
   constructor(store, codex, endpoint, request = fetch) {
@@ -13,6 +15,7 @@ export class ReaderReadSync {
     this.endpoint = endpoint;
     this.request = request;
     this.controllers = new Map();
+    this.uploads = new Map();
   }
 
   async account() {
@@ -35,7 +38,10 @@ export class ReaderReadSync {
 
   setEnabled(account, enabled) {
     const saved = this.store.saveReadSync(account.key, enabled);
-    if (!enabled) this.controllers.get(account.key)?.abort();
+    if (!enabled) {
+      this.controllers.get(account.key)?.abort();
+      this.uploads.delete(account.key);
+    }
     return saved;
   }
 
@@ -99,6 +105,61 @@ export class ReaderReadSync {
     return (await this.readPrompts(account, { system: false })).summaryPrompt;
   }
 
+  hasPending(key) {
+    return Boolean(this.store.pendingReads(key, 1).length || this.store.promptRecord(key)?.pending ||
+      this.store.systemPromptRecord(key)?.pending);
+  }
+
+  queueUpload(account) {
+    const profile = this.store.readSyncAccount(account.key);
+    if (!profile?.enabled || !this.hasPending(account.key)) return false;
+    const previous = this.uploads.get(account.key);
+    const { generation } = profile;
+    const sameGeneration = previous?.generation === generation;
+    if (sameGeneration && previous.queued) return true;
+
+    // Start immediately when idle. Edits during a request share the next upload.
+    const upload = { queued: true, generation };
+    upload.result = Promise.resolve(sameGeneration ? previous.result : undefined).then(() => {
+      upload.queued = false;
+      return this.syncWithRetry([], { account, generation, pendingOnly: true });
+    }).catch(() => ({ error: syncError }));
+    this.uploads.set(account.key, upload);
+    return true;
+  }
+
+  async waitForUpload() {
+    const account = await this.account();
+    const upload = this.uploads.get(account.key);
+    if (upload && this.store.readSyncAccount(account.key)?.generation === upload.generation) return upload.result;
+    return { error: '' };
+  }
+
+  async syncWithRetry(ids, { account, generation, pendingOnly = false } = {}) {
+    let current = await this.account();
+    account ??= current;
+    generation ??= this.store.readSyncAccount(account.key)?.generation;
+    let failed = false;
+    for (;;) {
+      const profile = this.store.readSyncAccount(account.key);
+      if (account.key !== current.key || !profile?.enabled || profile.generation !== generation ||
+          (pendingOnly && !this.hasPending(account.key))) return this.snapshot(current, ids);
+      const result = await this.sync(ids, account);
+      if (result.busy) {
+        // Another Reader or settings window owns the SQLite lease.
+        await timers.setTimeout(1_000);
+      } else if (result.error && !failed) {
+        failed = true;
+        await timers.setTimeout(2_000);
+      } else if (result.more && !result.error) {
+        failed = false;
+      } else {
+        return result;
+      }
+      current = await this.account();
+    }
+  }
+
   async sync(ids, account) {
     account ??= await this.account();
     const profile = this.store.readSyncAccount(account.key);
@@ -129,7 +190,7 @@ export class ReaderReadSync {
       return { ...this.snapshot(current, ids, error), more: accepted && queued.length > maxChanges };
     } catch {
       const current = await this.account();
-      const error = current.key === account.key ? 'Could not sync with the cloud. Your changes are saved on this device.' : '';
+      const error = current.key === account.key ? syncError : '';
       return this.snapshot(current, ids, error);
     } finally {
       if (this.controllers.get(account.key) === controller) this.controllers.delete(account.key);

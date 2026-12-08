@@ -110,7 +110,7 @@ appTool('get_hn_cached_issues', 'Read saved Hacker News issues', {}, async () =>
     const stories = store.cachedIssue(day, key)?.slice(0, issueStoryLimit(day, latest));
     return stories ? [{ latest, requestedDate: day, date: day, source: archiveUrl(day), stories }] : [];
   });
-  return { latest, issues };
+  return { latest, issues, cloudSyncEnabled: Boolean(store.readSyncAccount(key)?.enabled) };
 }, { readOnlyHint: true, openWorldHint: false });
 
 server.registerTool('list_hn_issue', {
@@ -133,22 +133,32 @@ server.registerTool('list_hn_issue', {
 const generate = { readOnlyHint: false, destructiveHint: false, openWorldHint: true };
 appTool('preload_hn_stories', 'Prepare unread story summaries', { storyIds: z.array(storyId).min(1).max(preloadLimit) }, async ({ storyIds }) => {
   const account = await readSync.account();
-  return conversations.preload(storyIds, account.key, () => readSync.readPrompts(account));
+  return conversations.preload(storyIds, account.key);
 }, generate);
 appTool('open_hn_story', 'Open story conversation', { storyId }, async ({ storyId }) => {
   const account = await readSync.account();
-  const prompts = store.latestRun(storyId) ? undefined : await readSync.readPrompts(account);
-  return conversations.open(storyId, account.key, prompts);
+  const result = conversations.open(storyId, account.key);
+  return { ...result, syncPending: readSync.queueUpload(account) };
 }, generate);
 appTool('set_hn_story_read', 'Set story read state', { storyId, read: z.boolean() },
-  async ({ storyId, read }) => store.setRead(storyId, read, (await readSync.account()).key),
+  async ({ storyId, read }) => {
+    const account = await readSync.account();
+    const result = store.setRead(storyId, read, account.key);
+    return { ...result, syncPending: readSync.queueUpload(account) };
+  },
   { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
 appTool('set_hn_stories_read', 'Set read state for multiple stories', {
   storyIds: z.array(storyId).min(1).max(maxQueryIds), read: z.boolean(),
-}, async ({ storyIds, read }) => store.setReads(storyIds, read, (await readSync.account()).key),
+}, async ({ storyIds, read }) => {
+  const account = await readSync.account();
+  const result = store.setReads(storyIds, read, account.key);
+  return { ...result, syncPending: result.changedIds.length > 0 && readSync.queueUpload(account) };
+},
   { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
 appTool('sync_hn_read_state', 'Sync story read status', { storyIds: z.array(storyId).max(maxQueryIds) },
-  ({ storyIds }) => readSync.sync([...new Set(storyIds)]), generate);
+  ({ storyIds }) => readSync.syncWithRetry([...new Set(storyIds)]), generate);
+appTool('wait_hn_read_upload', 'Wait for saved Reader changes to sync', {}, () => readSync.waitForUpload(),
+  { readOnlyHint: true, openWorldHint: false });
 appTool('open_hn_session', 'Open Codex session', {
   storyId, threadId: requestId.optional(), afterSend: z.object({ requestId, deadline: z.number().int() }).optional(),
 }, ({ storyId, threadId, afterSend }) => conversations.openSession(storyId, undefined, threadId, afterSend),
@@ -165,12 +175,12 @@ appTool('send_hn_followup', 'Send to the summary’s Codex session', {
 appTool('retry_hn_turn', 'Retry in the same session', { storyId, requestId, failedId: requestId },
   async ({ storyId, requestId, failedId }) => {
     const account = await readSync.account();
-    return conversations.retry(storyId, failedId, requestId, account.key, await readSync.readPrompts(account));
+    return conversations.retry(storyId, failedId, requestId, account.key);
   }, generate);
 appTool('regenerate_hn_summary', 'Regenerate summary in a new session', { storyId, requestId, previousId: requestId },
   async ({ storyId, requestId, previousId }) => {
     const account = await readSync.account();
-    return conversations.regenerate(storyId, previousId, requestId, account.key, await readSync.readPrompts(account));
+    return conversations.regenerate(storyId, previousId, requestId, account.key);
   }, generate);
 appTool('stop_hn_summary', 'Stop summary generation', { storyId, runId: requestId },
   ({ storyId, runId }) => conversations.stop(storyId, runId),
@@ -203,9 +213,7 @@ appTool('save_hn_summary_prompt', 'Save summary prompt', {
 }, async ({ prompt }) => {
   const account = await readSync.account();
   store.savePrompt(prompt, account.key);
-  const result = await readSync.sync([], account);
-  const pending = store.readSyncAccount(account.key)?.enabled && store.promptRecord(account.key)?.pending;
-  return { prompt: store.prompt(account.key), syncPending: Boolean(result.error || pending) };
+  return { prompt: store.prompt(account.key), syncPending: readSync.queueUpload(account) };
 }, generate);
 
 appTool('get_hn_system_prompt', 'Read system prompt', {}, async () => {
@@ -217,9 +225,7 @@ appTool('save_hn_system_prompt', 'Save system prompt', {
 }, async ({ prompt }) => {
   const account = await readSync.account();
   store.saveSystemPrompt(prompt, account.key);
-  const result = await readSync.sync([], account);
-  const pending = store.readSyncAccount(account.key)?.enabled && store.systemPromptRecord(account.key)?.pending;
-  return { prompt: store.systemPrompt(account.key), syncPending: Boolean(result.error || pending) };
+  return { prompt: store.systemPrompt(account.key), syncPending: readSync.queueUpload(account) };
 }, generate);
 
 const settings = { readTool: 'settings.read', updateTool: 'settings.update' };
@@ -296,7 +302,7 @@ server.registerTool(settings.updateTool, {
   if (cloudSyncEnabled !== undefined && account.chatgptAccountId) readSync.setEnabled(account, cloudSyncEnabled);
   if (summaryModel !== undefined) store.saveSummaryModel(summaryModel);
   if (cloudSyncEnabled === true) {
-    const result = await readSync.sync([], account);
+    const result = await readSync.syncWithRetry([], { account });
     return dataResult({ values: readerSettingsValues(account) }, result.error);
   }
   return dataResult({ values: readerSettingsValues(account) });

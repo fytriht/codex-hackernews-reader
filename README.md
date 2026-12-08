@@ -29,4 +29,4 @@ Open **Hacker News Reader** from the Codex sidebar.
 ## Customize your reading experience
 
 - **Customize summaries.** In **Settings → Summaries**, choose **Summary model**, **Edit system prompt** to change how Reader retrieves sources, or **Edit summary prompt** to change the summary’s language and format. Reader uses the current settings when it generates a summary, including retries.
-- **Sync across computers.** Enable **Cloud sync** in **Settings → Reading** on each computer and use the same ChatGPT workspace in Codex. Read status and both prompts are shared within the workspace.
+- **Sync across computers.** Enable **Cloud sync** in **Settings → Reading** on each computer and use the same ChatGPT workspace in Codex. Reader saves read status and prompt edits on your device and starts uploading them immediately. Open Reader on your other computer, or return after five minutes away, to pick up those changes.

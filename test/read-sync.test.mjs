@@ -334,3 +334,132 @@ test('a Codex runtime without a workspace ID keeps read state local', async (t) 
   assert.deepEqual((await sync.sync([story.id])).states, [{ id: story.id, read: true }]);
   assert.equal(remote.calls, 0);
 });
+
+function syncClock(t) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  return async (ms) => {
+    t.mock.timers.tick(ms);
+    await new Promise(setImmediate);
+  };
+}
+
+test('each saved read state or prompt starts an upload immediately when idle', async (t) => {
+  const tick = syncClock(t);
+  const requests = [];
+  const { store, sync } = setup(t, async (_, { body }) => {
+    const data = JSON.parse(body);
+    requests.push(data);
+    return Response.json({
+      states: data.changes.map(({ id, read }) => ({ id, read })),
+      summaryPrompt: data.summaryPrompt?.value ?? null, systemPrompt: data.systemPrompt?.value ?? null,
+    });
+  });
+  const account = await sync.account();
+  sync.setEnabled(account, true);
+  assert.equal(sync.queueUpload(account), false);
+  store.setRead(story.id, true, account.key);
+  assert.equal(sync.queueUpload(account), true);
+  await tick(0);
+  assert.deepEqual(requests[0].changes, [{ id: story.id, read: true, importOnly: false }]);
+  assert.equal((await sync.waitForUpload()).error, '');
+
+  store.savePrompt(defaultPrompt, account.key);
+  sync.queueUpload(account);
+  await tick(0);
+  assert.equal(requests[1].summaryPrompt.value, defaultPrompt);
+  assert.equal((await sync.waitForUpload()).error, '');
+
+  store.saveSystemPrompt('Read the article.', account.key);
+  sync.queueUpload(account);
+  await tick(0);
+  assert.equal(requests[2].systemPrompt.value, 'Read the article.');
+  assert.equal((await sync.waitForUpload()).error, '');
+  assert.equal(sync.queueUpload(account), false);
+  await tick(600_000);
+  assert.equal(requests.length, 3);
+});
+
+test('one failure recovers silently, two failures leave edits for the next sync', async (t) => {
+  const tick = syncClock(t);
+  const remote = cloud();
+  let failures = 2;
+  let attempts = 0;
+  const { store, sync } = setup(t, (...args) => {
+    attempts++;
+    if (failures-- > 0) throw new Error('offline');
+    return remote.request(...args);
+  });
+  const account = await sync.account();
+  sync.setEnabled(account, true);
+  store.setRead(story.id, true, account.key);
+  sync.queueUpload(account);
+  let status;
+  const upload = sync.waitForUpload().then((result) => { status = result.error; });
+  await tick(0);
+  assert.equal(attempts, 1);
+  assert.equal(status, undefined);
+  await tick(2_000);
+  await upload;
+  assert.match(status, /saved on this device/);
+  assert.equal(store.pendingReads(account.key, 1).length, 1);
+  await tick(600_000);
+  assert.equal(attempts, 2);
+
+  failures = 1;
+  const pull = sync.syncWithRetry([story.id]);
+  await tick(0);
+  await tick(2_000);
+  assert.equal((await pull).error, '');
+  assert.equal(attempts, 4);
+  assert.equal(store.pendingReads(account.key, 1).length, 0);
+});
+
+test('an active pull can acknowledge an edit before its upload, and a workspace switch preserves pending edits', async (t) => {
+  const tick = syncClock(t);
+  const remote = cloud();
+  const { store, sync, codex } = setup(t, remote.request);
+  const account = await sync.account();
+  sync.setEnabled(account, true);
+  store.setRead(story.id, true, account.key);
+  const pull = sync.syncWithRetry([story.id]);
+  sync.queueUpload(account);
+  await pull;
+  await tick(1_000); // The pull held the SQLite lease.
+  assert.equal((await sync.waitForUpload()).error, '');
+  assert.equal(remote.calls, 1);
+  store.setRead(story.id, false, account.key);
+  sync.queueUpload(account);
+  codex.chatgptAccountId = 'another-workspace';
+  await tick(0);
+  assert.equal(remote.calls, 1);
+  assert.equal(store.pendingReads(account.key, 1).length, 1);
+});
+
+test('edits during an upload send the latest state as soon as the in-flight request finishes', async (t) => {
+  const tick = syncClock(t);
+  const remote = cloud();
+  const firstResponse = Promise.withResolvers();
+  const { store, sync } = setup(t, async (...args) => {
+    const response = await remote.request(...args);
+    if (remote.calls === 1) await firstResponse.promise;
+    return response;
+  });
+  const account = await sync.account();
+  sync.setEnabled(account, true);
+  store.setRead(story.id, true, account.key);
+  sync.queueUpload(account);
+  await tick(0);
+  store.setRead(story.id, false, account.key);
+  sync.queueUpload(account);
+  store.addIssue([{ ...story, id: 43 }]);
+  store.setRead(43, true, account.key);
+  sync.queueUpload(account);
+  await tick(0);
+  assert.equal(remote.calls, 1);
+  firstResponse.resolve();
+  await tick(0);
+  assert.equal(remote.calls, 2);
+  assert.equal((await sync.waitForUpload()).error, '');
+  assert.deepEqual(store.pendingReads(account.key, 1), []);
+  assert.deepEqual((await sync.sync([story.id, 43])).states, [{ id: story.id, read: false }, { id: 43, read: true }]);
+});

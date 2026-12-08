@@ -25,6 +25,7 @@ prompt.maxLength = maxPromptLength;
 
 let saved;
 let busy = false;
+let editRevision = 0;
 
 function render() {
   prompt.disabled = busy || saved === undefined;
@@ -59,10 +60,12 @@ async function loadPrompt() {
 
 retry.addEventListener('click', loadPrompt);
 prompt.addEventListener('input', () => {
+  editRevision++;
   status.textContent = '';
   render();
 });
 restore.addEventListener('click', () => {
+  editRevision++;
   prompt.value = defaultValue;
   status.textContent = saved === defaultValue ? '' : 'Save to apply the default prompt.';
   render();
@@ -78,13 +81,19 @@ form.addEventListener('submit', async (event) => {
     return;
   }
   busy = true;
+  const revision = ++editRevision;
   status.textContent = 'Saving…';
   render();
   try {
     const result = await call(`save_hn_${kind}_prompt`, { prompt: value });
     saved = result.prompt;
     prompt.value = saved;
-    status.textContent = result.syncPending ? 'Saved on this device. Cloud sync is pending.' : 'Prompt saved.';
+    status.textContent = result.syncPending ? 'Saved on this device.' : 'Prompt saved.';
+    if (result.syncPending) {
+      app.callServerTool({ name: 'wait_hn_read_upload', arguments: {} }).then(({ structuredContent }) => {
+        if (revision === editRevision && structuredContent) status.textContent = structuredContent.error || 'Prompt saved.';
+      }).catch(() => {});
+    }
   } catch (error) {
     status.textContent = error.message;
   } finally {

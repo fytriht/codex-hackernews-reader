@@ -53,17 +53,12 @@ export class ReaderConversations {
     return this.snapshot(id);
   }
 
-  async preload(ids, account, readPrompts) {
-    const candidates = this.store.preloadCandidates(ids, account);
-    if (candidates.deferred.length) {
+  preload(ids, account) {
+    const { runs, deferred } = this.store.reservePreloads(ids, this.owner, account);
+    if (deferred.length) {
       for (const { story_id } of this.store.expiredPreloads()) this.recoverExpired(story_id);
     }
-    if (!candidates.ready.length) return { deferred: candidates.deferred };
-
-    // Prompt sync may yield to another window opening a story or reserving the last slot.
-    const { summaryPrompt, systemPrompt } = await readPrompts();
-    const { runs, deferred } = this.store.reservePreloads(ids, this.owner, account, summaryPrompt);
-    for (const run of runs) this.startGeneration(run, account, systemPrompt);
+    for (const run of runs) this.startGeneration(run, account);
     return { deferred };
   }
 
