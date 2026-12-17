@@ -1,7 +1,5 @@
 import { createApp } from '#reader-host';
-import { readerMarkdown } from '../annotation-source.mjs';
-import DOMPurify from 'dompurify';
-import remend from 'remend';
+import { renderMarkdown, previewMarkdown } from './markdown.mjs';
 import { createSmoothStream, createSourceSync } from 'smooth-stream-text';
 import { displayDate, formatSummaryTime, moveDate, recentDates, utcDate } from '../dates.mjs';
 import { nextUnreadStories, StoryPreloader } from '../preload.mjs';
@@ -590,27 +588,6 @@ function applyConversation(current, data, reset = false) {
   renderConversation(current, reset);
 }
 
-function renderMarkdown(body, markdown) {
-  const fragment = DOMPurify.sanitize(readerMarkdown.render(markdown), {
-    RETURN_DOM_FRAGMENT: true,
-    ALLOWED_TAGS: ['a', 'p', 'br', 'strong', 'em', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'table', 'thead', 'tbody', 'tr', 'th', 'td'],
-    ALLOWED_ATTR: ['href'],
-    FORBID_ATTR: ['data-tooltip'],
-  });
-  for (const link of fragment.querySelectorAll('a')) {
-    if (!/^https?:\/\//i.test(link.getAttribute('href') ?? '')) link.removeAttribute('href');
-    else { link.target = '_blank'; link.rel = 'noopener noreferrer'; }
-  }
-  // Keep unchanged blocks in place while the last paragraph grows.
-  const previous = [...body.childNodes];
-  const blocks = [...fragment.childNodes];
-  for (const [index, block] of blocks.entries()) {
-    if (!previous[index]) body.append(block);
-    else if (!previous[index].isEqualNode(block)) previous[index].replaceWith(block);
-  }
-  for (const leftover of previous.slice(blocks.length)) leftover.remove();
-}
-
 function setPartMarkdown(part, markdown) {
   if (part.markdown === markdown) return;
   renderMarkdown(part.body, markdown);
@@ -622,7 +599,7 @@ function renderReplyPart(rendered, part, markdown, done, animate) {
     part.stream = createSmoothStream(replyPacing);
     part.sync = createSourceSync(part.stream);
     part.stream.subscribe(({ text, phase }) => {
-      setPartMarkdown(part, phase === 'done' ? text : remend(text, { linkMode: 'text-only' }));
+      setPartMarkdown(part, phase === 'done' ? text : previewMarkdown(text));
       if (rendered.reply.hidden && part.markdown.trim()) {
         rendered.activity.row.hidden = true;
         rendered.reply.hidden = false;

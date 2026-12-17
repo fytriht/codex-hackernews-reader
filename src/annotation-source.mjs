@@ -1,12 +1,13 @@
+import { markdownMath } from './markdown-math.mjs';
 import MarkdownIt from 'markdown-it';
 import { cjkFriendly } from '@mdit/plugin-cjk-friendly';
 
 const desktopMarkdown = new MarkdownIt({ html: true, linkify: true });
-export const readerMarkdown = new MarkdownIt({ html: true, linkify: true }).use(cjkFriendly);
+export const readerMarkdown = new MarkdownIt({ html: true, linkify: true }).use(cjkFriendly).use(markdownMath);
 
 // Desktop counts UTF-16 characters in the rendered assistant message. Its block
 // layout contributes no characters, and its Markdown emphasis rules differ from Reader's CJK rules.
-function desktopText(markdown) {
+export function desktopText(markdown) {
   let text = '';
   for (const block of desktopMarkdown.parse(markdown, {})) {
     // A rich block can add Desktop-specific controls to the text offset.
@@ -46,10 +47,12 @@ function indexSummary({ messageId, markdown }) {
   for (const block of readerMarkdown.parse(markdown, {})) {
     let text = '';
     if (block.type === 'html_block') return;
+    if (block.type === 'math_block') text = desktopText(block.content);
     if (block.type === 'code_block' || block.type === 'fence') text = block.content;
     for (const inline of block.children ?? []) {
       if (inline.type === 'html_inline') return;
-      if (inline.type === 'text' || inline.type === 'code_inline') text += inline.content;
+      if (inline.type === 'math') text += desktopText(inline.content);
+      else if (inline.type === 'text' || inline.type === 'code_inline') text += inline.content;
       else if (inline.type === 'softbreak' || inline.type === 'hardbreak') text += '\n';
     }
     for (const word of text.matchAll(/\S+/gu)) {

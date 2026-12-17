@@ -1,12 +1,21 @@
-import { desktopOffsets } from '../annotation-source.mjs';
+import { desktopOffsets, desktopText } from '../annotation-source.mjs';
 
 export function annotationSource({ body, messageId, markdown }, range) {
   if (!messageId || range.collapsed) return;
   const walker = body.ownerDocument.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  let previousFormula;
   let before = '';
   let selected = '';
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (range.comparePoint(node, 0) > 0) break;
+    // Count the original Markdown once, never KaTeX's parallel HTML and MathML trees.
+    const formula = node.parentElement.closest('.reply-formula');
+    if (formula) {
+      if (range.intersectsNode(formula)) return;
+      if (formula !== previousFormula) before += desktopText(formula.dataset.source);
+      previousFormula = formula;
+      continue;
+    }
     // markdown-it inserts layout newlines between sibling block elements.
     if (node.data === '\n' && (node.parentNode === body || node.parentElement.matches('ul,ol,li,blockquote'))) continue;
     if (range.intersectsNode(node)) {

@@ -239,6 +239,9 @@ a { color: var(--link); text-underline-offset: 3px; cursor: default; }
 }
 .reply-body + .reply-body { margin-block-start: var(--reply-block-gap); }
 .reply-body :is(p, ul, ol, pre, blockquote, table, hr) { margin: 0 0 var(--reply-block-gap); }
+.reply-formula.display { display: block; overflow-x: auto; padding-block: .3em; }
+.reply-formula .katex-display { margin: 0; }
+.reply-formula .katex { font-size: 1.1em; overflow-wrap: normal; }
 .reply-body strong { font-weight: var(--weight-medium); }
 .reply-body a {
   text-decoration-thickness: 1px;
