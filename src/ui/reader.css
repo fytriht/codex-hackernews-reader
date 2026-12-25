@@ -145,6 +145,7 @@ a { color: var(--link); text-underline-offset: 3px; cursor: default; }
   padding-inline-end: var(--actions-gutter);
 }
 .summary-content {
+  position: relative;
   justify-self: center;
   inline-size: min(var(--reading-width), calc(100% - 2 * var(--reading-gutter)));
   min-width: 0;
@@ -281,12 +282,15 @@ a { color: var(--link); text-underline-offset: 3px; cursor: default; }
   border-radius: 20px;
 }
 .composer-input-row, #selection-editor { display: flex; align-items: flex-end; gap: 10px; }
-#followup-prompt, #selection-comment, .annotation-edit {
+#followup-prompt, #selection-comment {
+  flex: 1;
   min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
   color: var(--text);
   font: inherit;
 }
-#followup-prompt, #selection-comment { flex: 1; border: 0; outline: none; background: transparent; }
 :is(#followup-prompt, #selection-comment)::placeholder { color: var(--muted); opacity: 1; }
 #followup-prompt {
   field-sizing: content;
@@ -374,7 +378,7 @@ a { color: var(--link); text-underline-offset: 3px; cursor: default; }
   font-size: 13px;
   font-weight: var(--weight-medium);
 }
-#annotation-count svg, .annotation-actions { color: var(--muted); }
+#annotation-count svg, #annotation-list [data-action="remove"] { color: var(--muted); }
 #annotation-count:not(:disabled):hover { background: var(--hover); }
 #annotation-count svg { width: 13px; height: 13px; }
 #clear-annotations {
@@ -411,17 +415,19 @@ a { color: var(--link); text-underline-offset: 3px; cursor: default; }
   border-radius: 12px;
 }
 #annotation-list { margin: 0; padding: 0; list-style: none; counter-reset: annotation; font-size: 13px; }
-#annotation-list li { position: relative; padding: 9px 12px 10px 28px; counter-increment: annotation; }
-#annotation-list li::before { content: counter(annotation) "."; position: absolute; inset-inline-start: 9px; color: var(--muted); }
+#annotation-list li { position: relative; padding-block: 2px; counter-increment: annotation; }
+.annotation-jump { width: 100%; padding: 7px 10px 8px 28px; background: transparent; border: 0; text-align: start; }
+.annotation-jump::before { content: counter(annotation) "."; position: absolute; inset-inline-start: 9px; color: var(--muted); }
+.annotation-jump span { display: block; }
+.annotation-jump:focus-visible { outline-offset: -2px; }
 #annotation-list li + li { border-top: 1px solid var(--line); }
-.annotation-actions { display: flex; position: absolute; inset: 8px 7px auto auto; }
-.annotation-actions button { display: grid; place-items: center; min-height: 26px; width: 26px; padding: 4px; background: transparent; border-color: transparent; }
-.annotation-actions button:hover { background: var(--hover); }
+#annotation-list [data-action="remove"], #delete-annotation { display: grid; place-items: center; min-height: 26px; width: 26px; padding: 4px; background: transparent; border-color: transparent; }
+#annotation-list [data-action="remove"] { position: absolute; inset: 7px 7px auto auto; }
+#annotation-list [data-action="remove"]:hover, #delete-annotation:hover { background: var(--selected); }
 .annotation-label { font-weight: var(--weight-medium); color: var(--muted); }
-#annotation-list li > .annotation-label { padding-inline-end: 54px; }
+.annotation-jump > .annotation-label { padding-inline-end: 28px; }
 .annotation-quote, .annotation-comment { white-space: pre-wrap; overflow-wrap: anywhere; }
 .annotation-note { margin-top: 8px; }
-.annotation-edit { width: 100%; margin-top: 3px; padding: 4px 6px; border: 1px solid var(--control-line); border-radius: 6px; background: var(--background); }
 #followup-status { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 #followup-status:not(:empty) { margin-top: 4px; }
 #reopen-followup { border: 0; border-radius: 16px; background: var(--text); color: var(--background); font-size: 12px; }
@@ -430,7 +436,40 @@ a { color: var(--link); text-underline-offset: 3px; cursor: default; }
 #annotate-selection { border: 0; padding: 4px 12px; border-radius: inherit; background: var(--background); font-size: 13px; }
 #annotate-selection:hover { background: var(--hover); }
 #selection-editor { align-items: center; width: min(290px, var(--selection-width, 290px)); padding: 5px 6px 5px 14px; }
-#selection-comment { padding: 0; font-size: 13px; }
+#selection-editor:has(#delete-annotation:not([hidden])) { width: min(360px, var(--selection-width, 360px)); }
+#selection-comment {
+  field-sizing: content;
+  padding: 6px 0;
+  min-block-size: 32px;
+  max-block-size: min(132px, 24dvh);
+  resize: none;
+  font-size: 13px;
+  line-height: 20px;
+}
+#delete-annotation { color: var(--muted); margin-inline-end: -5px; }
+#annotation-markers { position: absolute; inset: 0; pointer-events: none; user-select: none; }
+.annotation-marker {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  width: 25px;
+  height: 25px;
+  min-height: 0;
+  padding: 0;
+  border: 1.5px solid var(--background);
+  border-radius: 50% 50% 50% 3px;
+  background: #1976dc;
+  color: white;
+  font: 700 11px/1 system-ui, sans-serif;
+  box-shadow: 0 1px 3px #0002;
+}
+.annotation-marker:not(:disabled):hover, .annotation-marker[aria-expanded="true"] {
+  background: #075cbe;
+  transform: translate(-50%, -50%) scale(1.08);
+}
+::highlight(hn-saved-annotations) { background-color: light-dark(#128dff24, #128dff45); }
 ::highlight(hn-annotation) { background-color: light-dark(#cde1fa, #36577e); color: var(--text); }
 @media (max-width: 640px) {
   .reader-header { --toolbar-gutter: 14px; }

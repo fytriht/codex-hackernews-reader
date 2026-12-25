@@ -1,4 +1,5 @@
 import { annotationSource } from './annotation-source.mjs';
+import { annotationAnchor, mountAnnotationMarkers } from './annotation-markers.mjs';
 
 function messageKey({ prompt, annotations }) {
   return JSON.stringify([prompt, annotations.map(({ quote, comment, source }) => [
@@ -19,8 +20,10 @@ export function mountFollowupComposer({ detail, messages, call, replyParts, setT
   const add = el('annotate-selection');
   const editor = el('selection-editor');
   const comment = el('selection-comment');
+  const remove = el('delete-annotation');
   const reopen = el('reopen-followup');
   const drafts = new Map();
+  const markers = mountAnnotationMarkers({ messages, setTooltip, edit: editAnnotation, positionEditor: positionSelection });
   let current, draft, selection, selectionPointerId;
 
   function setPanel(open) {
@@ -30,6 +33,7 @@ export function mountFollowupComposer({ detail, messages, call, replyParts, setT
   }
 
   function dismissSelection(clear = false) {
+    if (selection?.marker) markers.setEditing(selection.marker, false);
     tools.hidden = true;
     editor.hidden = true;
     add.hidden = false;
@@ -47,6 +51,7 @@ export function mountFollowupComposer({ detail, messages, call, replyParts, setT
   function render() {
     const annotations = draft?.annotations.length ?? 0;
     const busy = Boolean(draft?.busy);
+    markers.update(draft?.annotations ?? [], busy);
     const ready = current?.threadId && current.turns.some((turn) => turn.kind === 'summary' && turn.status === 'completed')
       && current.turns.at(-1)?.status !== 'running' && !current.pending;
     picker.hidden = !annotations;
@@ -99,8 +104,9 @@ export function mountFollowupComposer({ detail, messages, call, replyParts, setT
 
   function drawList() {
     list.replaceChildren();
-    for (const annotation of draft.annotations) {
+    for (const [index, annotation] of draft.annotations.entries()) {
       const row = el('annotation-item').content.firstElementChild.cloneNode(true);
+      row.querySelector('.annotation-jump').setAttribute('aria-label', `Go to annotation ${index + 1}: ${annotation.quote}`);
       row.querySelector('.annotation-quote').textContent = annotation.quote;
       row.querySelector('.annotation-note').hidden = !annotation.comment;
       row.querySelector('.annotation-comment').textContent = annotation.comment;
@@ -130,8 +136,9 @@ export function mountFollowupComposer({ detail, messages, call, replyParts, setT
     });
   });
   count.addEventListener('click', (event) => {
-    if (event.pointerType === 'touch' && !panel.hidden) setPanel(false);
-    else if (event.pointerType === 'touch' || event.detail === 0) showPanel();
+    if (draft.annotations.length === 1) jumpTo(draft.annotations[0]);
+    else if (event.pointerType === 'touch' && !panel.hidden) setPanel(false);
+    else showPanel();
   });
   clear.addEventListener('click', () => {
     draft.annotations = [];
@@ -139,54 +146,44 @@ export function mountFollowupComposer({ detail, messages, call, replyParts, setT
     changed();
     prompt.focus({ preventScroll: true });
   });
+
+  function jumpTo(annotation) {
+    setPanel(false);
+    if (!markers.reveal(annotation)) {
+      el('followup-status').textContent = 'This passage is no longer available. Select it again or remove the annotation.';
+    }
+  }
+
+  function removeAnnotation(annotation) {
+    draft.annotations = draft.annotations.filter((item) => item !== annotation);
+    changed();
+  }
+
   list.addEventListener('click', (event) => {
     const button = event.target.closest('button');
     if (!button || draft.busy) return;
     const row = button.closest('li');
     const index = [...list.children].indexOf(row);
     if (button.dataset.action === 'remove') {
-      draft.annotations.splice(index, 1);
-      row.remove();
-      changed();
+      removeAnnotation(draft.annotations[index]);
+      drawList();
       (list.children[index]?.querySelector('button') ?? (picker.hidden ? prompt : count)).focus();
       return;
     }
-    const annotation = draft.annotations[index];
-    const note = row.querySelector('.annotation-note');
-    const original = annotation.comment;
-    const input = document.createElement('input');
-    input.className = 'annotation-edit';
-    input.setAttribute('aria-label', 'Edit annotation comment');
-    input.value = original;
-    note.hidden = false;
-    row.querySelector('.annotation-comment').replaceChildren(input);
-    button.disabled = true;
-    input.addEventListener('input', () => { annotation.comment = input.value; changed(); });
-    input.addEventListener('keydown', (event) => {
-      if (event.isComposing || event.keyCode === 229 || !['Enter', 'Escape'].includes(event.key)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (event.key === 'Escape') {
-        annotation.comment = original;
-        changed();
-      }
-      input.blur();
-      button.focus();
-    });
-    input.addEventListener('blur', () => {
-      row.querySelector('.annotation-comment').textContent = annotation.comment;
-      note.hidden = !annotation.comment;
-      button.disabled = false;
-    }, { once: true });
-    input.focus();
-    input.select();
+    jumpTo(draft.annotations[index]);
   });
 
   function positionSelection() {
     if (!selection) return;
+    const { marker } = selection;
+    if (marker && !marker.range) return dismissSelection();
+    if (marker && selection.range !== marker.range) {
+      selection.range = marker.range;
+      if (CSS.highlights) CSS.highlights.set('hn-annotation', new Highlight(marker.range));
+    }
     const bounds = detail.getBoundingClientRect();
     if (!bounds.width || !bounds.height) return dismissSelection();
-    const rects = [...selection.range.getClientRects()].filter((rect) => rect.width && rect.height);
+    const rects = [...(marker?.button ?? selection.range).getClientRects()].filter((rect) => rect.width && rect.height);
     const anchor = rects.find((rect) => rect.bottom > bounds.top && rect.top < bounds.bottom);
     if (!anchor && editor.hidden) return dismissSelection();
     if (anchor) selection.anchor = anchor;
@@ -196,7 +193,9 @@ export function mountFollowupComposer({ detail, messages, call, replyParts, setT
     tools.style.setProperty('--selection-width', Math.max(0, bounds.width - gap * 2 - 2) + 'px');
     const { width, height } = tools.getBoundingClientRect();
     const x = rect.left + rect.width / 2 - width / 2;
-    const y = rect.top - gap - height >= bounds.top ? rect.top - gap - height : rect.bottom + gap;
+    const below = marker?.range.getBoundingClientRect().bottom ?? rect.bottom;
+    const top = bounds.top + (parseFloat(getComputedStyle(detail).scrollPaddingBlockStart) || 0);
+    const y = rect.top - gap - height >= top ? rect.top - gap - height : below + gap;
     tools.style.left = Math.max(bounds.left + gap, Math.min(x, bounds.right - width - gap)) + 'px';
     tools.style.top = Math.max(bounds.top + gap, Math.min(y, bounds.bottom - height - gap)) + 'px';
   }
@@ -219,10 +218,13 @@ export function mountFollowupComposer({ detail, messages, call, replyParts, setT
   }
   document.addEventListener('selectionchange', readSelection);
   detail.addEventListener('scroll', positionSelection, { passive: true });
-  new ResizeObserver(positionSelection).observe(detail);
+  const resize = new ResizeObserver(positionSelection);
+  resize.observe(detail);
+  resize.observe(tools);
 
   function captureSource() {
-    if (!selection || selection.source) return;
+    if (!selection || selection.localAnchor) return;
+    selection.localAnchor = annotationAnchor(selection.reply, selection.range);
     let part, clipped;
     for (const body of selection.reply.querySelectorAll('.reply-body')) {
       if (!selection.range.intersectsNode(body)) continue;
@@ -246,29 +248,58 @@ export function mountFollowupComposer({ detail, messages, call, replyParts, setT
   add.addEventListener('click', () => {
     if (!selection) return;
     captureSource();
+    openEditor();
+  });
+
+  function editAnnotation(marker) {
+    if (draft.busy || !marker.range) return;
+    dismiss();
+    selection = { marker, range: marker.range };
+    markers.setEditing(marker, true);
+    comment.value = marker.annotation.comment;
+    openEditor();
+  }
+
+  function openEditor() {
     if (CSS.highlights) CSS.highlights.set('hn-annotation', new Highlight(selection.range));
+    tools.hidden = false;
     add.hidden = true;
     editor.hidden = false;
+    remove.hidden = !selection.marker;
     positionSelection();
     comment.focus({ preventScroll: true });
-  });
+  }
 
   function saveSelection() {
     if (!selection || !draft || draft.busy) return;
-    draft.annotations.push({ id: crypto.randomUUID(), quote: selection.quote, comment: comment.value, source: selection.source });
+    const { marker } = selection;
+    if (marker) {
+      marker.annotation.comment = comment.value;
+    } else {
+      const annotation = { id: crypto.randomUUID(), quote: selection.quote, comment: comment.value, source: selection.source };
+      markers.anchors.set(annotation, selection.localAnchor);
+      draft.annotations = [...draft.annotations, annotation];
+    }
     dismissSelection(true);
     setPanel(false);
     changed();
-    prompt.focus({ preventScroll: true });
+    if (document.activeElement !== prompt) (marker?.button ?? prompt).focus({ preventScroll: true });
   }
+  remove.addEventListener('click', () => {
+    const annotation = selection?.marker?.annotation;
+    if (!annotation || draft.busy) return;
+    dismiss();
+    removeAnnotation(annotation);
+    prompt.focus({ preventScroll: true });
+  });
   el('save-annotation').addEventListener('click', saveSelection);
   prompt.addEventListener('focus', () => {
     if (editor.hidden) return;
-    if (comment.value.trim()) saveSelection();
+    if (selection?.marker || comment.value.trim()) saveSelection();
     else dismissSelection(true);
   });
   comment.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
       event.preventDefault();
       saveSelection();
     }
@@ -278,7 +309,7 @@ export function mountFollowupComposer({ detail, messages, call, replyParts, setT
     if (event.isPrimary && event.button === 0 && messages.contains(event.target)) {
       selectionPointerId = event.pointerId;
     }
-    const enteringPrompt = event.target === prompt && !editor.hidden;
+    const enteringPrompt = !editor.hidden && (event.target === prompt || (selection?.marker && send.contains(event.target)));
     if (!tools.contains(event.target) && !enteringPrompt) dismissSelection();
     if (!picker.contains(event.target)) setPanel(false);
   });
@@ -299,8 +330,9 @@ export function mountFollowupComposer({ detail, messages, call, replyParts, setT
     }
     if (event.key !== 'Escape') return;
     if (!tools.hidden) {
+      const target = selection?.marker?.button ?? detail;
       dismissSelection(true);
-      detail.focus({ preventScroll: true });
+      target.focus({ preventScroll: true });
     } else if (!panel.hidden) {
       if (picker.contains(document.activeElement)) count.focus({ preventScroll: true });
       setPanel(false);
@@ -308,6 +340,7 @@ export function mountFollowupComposer({ detail, messages, call, replyParts, setT
   });
 
   async function submit() {
+    if (selection?.marker) saveSelection();
     const openOnly = Boolean(draft?.reopen);
     if (!draft || (openOnly ? reopen.disabled || reopen.hidden : send.disabled)) return;
     const sending = draft;

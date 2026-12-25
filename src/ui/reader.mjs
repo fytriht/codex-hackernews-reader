@@ -748,6 +748,7 @@ function renderMessages(current, revealExisting) {
       const section = node('section', 'turn');
       const summary = turn.kind === 'summary';
       const reply = node('div', 'assistant-message');
+      reply.dataset.runId = turn.id;
       const notice = node('div', 'notice');
       const error = node('p', '');
       error.setAttribute('role', 'status');
