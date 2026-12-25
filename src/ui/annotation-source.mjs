@@ -17,7 +17,7 @@ export function annotationSource({ body, messageId, markdown }, range) {
       continue;
     }
     // markdown-it inserts layout newlines between sibling block elements.
-    if (node.data === '\n' && (node.parentNode === body || node.parentElement.matches('ul,ol,li,blockquote'))) continue;
+    if (node.data === '\n' && (node.parentNode === body || node.parentElement.matches('ul,ol,li,blockquote,table,thead,tbody,tr'))) continue;
     if (range.intersectsNode(node)) {
       const start = node === range.startContainer ? range.startOffset : 0;
       const end = node === range.endContainer ? range.endOffset : node.length;
